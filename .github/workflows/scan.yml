@@ -30,7 +30,7 @@ jobs:
           repos=$(gh api --paginate "/orgs/${ORG}/repos?type=all" --jq '.[].name')
           pack_repo='[]'
 
-          echo "=== Hasil Scan make.yaml di org: ${ORG} ==="
+          echo "=== Scan Result make.yaml at: ${ORG} ==="
           for repo in $repos; do
             if gh api "/repos/${ORG}/${repo}/contents/make.yaml" --silent >/dev/null 2>&1; then
               echo "[FOUND] ${ORG}/${repo}/make.yaml"
@@ -46,9 +46,9 @@ jobs:
             '{org: $org, repos: $repos}' <<< '{}' > data/pack-repos.json
           cat data/pack-repos.json
 
-          - name: upload scan result artifact
-            uses: actions/upload-artifact@v4
-            with:
-              name: make-yaml-repos
-              path: data/pack-repos.json
-              retention-days: 14
+      - name: upload scan result artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: make-yaml-repos
+          path: data/pack-repos.json
+          retention-days: 14
