@@ -7,13 +7,21 @@ on:
         description: "Input Organization Name"
         required: false
         type: string
+  workflow_call:
+    inputs:
+      org_name:
+        required: false
+        type: string
+    secrets:
+      PACK_TOKEN:
+        required: true
 
 jobs:
   scan-repos:
     runs-on: ubuntu-latest
     steps:
       - name: register packer repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: check across organization repos
         env:
@@ -22,7 +30,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # install gh
           if ! command -v gh >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y gh
           fi
@@ -30,10 +37,10 @@ jobs:
           repos=$(gh api --paginate "/orgs/${ORG}/repos?type=all" --jq '.[].name')
           pack_repo='[]'
 
-          echo "=== ${ORG} Packer Scan Result ==="
+          echo "=== Hasil Scan make.yaml di org: ${ORG} ==="
           for repo in $repos; do
-            if gh api "/repos/${ORG}/${repo}/contents/configs/packers.json" --silent >/dev/null 2>&1; then
-              echo "[FOUND] ${ORG}/${repo}/configs/packers.json"
+            if gh api "/repos/${ORG}/${repo}/contents/make.yaml" --silent >/dev/null 2>&1; then
+              echo "[FOUND] ${ORG}/${repo}/make.yaml"
               pack_repo=$(jq --arg r "$repo" '. + [$r]' <<< "$pack_repo")
             else
               echo "[NOT FOUND] ${ORG}/${repo}"
@@ -41,13 +48,12 @@ jobs:
           done
 
           mkdir -p data
-
           jq --arg org "$ORG" --argjson repos "$pack_repo" \
             '{org: $org, repos: $repos}' <<< '{}' > data/pack-repos.json
           cat data/pack-repos.json
 
       - name: upload scan result artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v4
         with:
           name: make-yaml-repos
           path: data/pack-repos.json
