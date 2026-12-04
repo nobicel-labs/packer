@@ -54,9 +54,54 @@ jobs:
             '{org: $org, repos: $repos}' <<< '{}' > data/pack-repos.json
           cat data/pack-repos.json
 
+          {
+            echo "org=${ORG}"
+            echo "repos=$(jq -c '.repos' data/pack-repos.json)"
+          } >> "$GITHUB_OUTPUT"
+
       - name: upload scan result artifact
         uses: actions/upload-artifact@v5
         with:
           name: make-yaml-repos
           path: data/pack-repos.json
           retention-days: 14
+
+  run-packers:
+    needs: scan-repos
+    if: ${{ needs.scan-repos.outputs.repos != '[]' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout packer repository
+        uses: actions/checkout@v5
+
+      - name: download scan result artifact
+        uses: actions/download-artifact@v5
+        with:
+          name: pack-repos
+          path: /tmp/scan
+
+      - name: process repos with configs/packers.json
+        env:
+          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if ! command -v gh >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y gh
+          fi
+
+          orga=$(jq -r '.orga' /tmp/scan/pack-repos.json)
+          repo=$(jq -r '.repos[]' /tmp/scan/pack-repos.json)
+
+          for repo in $repo; do
+
+            echo "=== Processing ${orga}/${repo} ==="
+
+            packer_cfg=$(gh api "/repos/${org}/${repo}/contents/configs/packers.json" \
+              --jq '.content' | tr -d '\n' | base64 -d)
+
+            echo "Config for ${org}/${repo}:"
+            echo "$packer_cfg"
+
+          done
+      
