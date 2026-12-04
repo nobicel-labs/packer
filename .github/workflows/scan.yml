@@ -62,7 +62,7 @@ jobs:
       - name: upload scan result artifact
         uses: actions/upload-artifact@v5
         with:
-          name: make-yaml-repos
+          name: pack-repos
           path: data/pack-repos.json
           retention-days: 14
 
