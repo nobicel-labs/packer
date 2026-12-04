@@ -28,6 +28,7 @@ jobs:
           fi
 
           repos=$(gh api --paginate "/orgs/${ORG}/repos?type=all" --jq '.[].name')
+          pack_repo='[]'
 
           echo "=== Hasil Scan make.yaml di org: ${ORG} ==="
           for repo in $repos; do
