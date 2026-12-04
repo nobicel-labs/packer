@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: register packer repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: check across organization repos
         env:
@@ -47,7 +47,7 @@ jobs:
           cat data/pack-repos.json
 
       - name: upload scan result artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: make-yaml-repos
           path: data/pack-repos.json
