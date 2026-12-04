@@ -97,7 +97,7 @@ jobs:
 
             echo "=== Processing ${orga}/${repo} ==="
 
-            packer_cfg=$(gh api "/repos/${org}/${repo}/contents/configs/packers.json" \
+            packer_cfg=$(gh api "/repos/${orga}/${repo}/contents/configs/packers.json" \
               --jq '.content' | tr -d '\n' | base64 -d)
 
             pkg_name=$(jq -r '.name // empty' <<< "$packer_cfg")
