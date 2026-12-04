@@ -12,7 +12,10 @@ jobs:
   scan-repos:
     runs-on: ubuntu-latest
     steps:
-      - name: Check make.yaml across organization repos
+      - name: register packer repository
+        uses: actions/checkout@v4
+
+      - name: check across organization repos
         env:
           ORG: ${{ inputs.org_name || github.repository_owner }}
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
@@ -30,7 +33,21 @@ jobs:
           for repo in $repos; do
             if gh api "/repos/${ORG}/${repo}/contents/make.yaml" --silent >/dev/null 2>&1; then
               echo "[FOUND] ${ORG}/${repo}/make.yaml"
+              pack_repo=$(jq --arg r "$repo" '. + [$r]' <<< "$pack_repo")
             else
               echo "[NOT FOUND] ${ORG}/${repo}"
             fi
           done
+
+          mkdir -p data
+
+          jq --arg org "$ORG" --argjson repos "$pack_repo" \
+            '{org: $org, repos: $repos}' <<< '{}' > data/pack-repos.json
+          cat data/pack-repos.json
+
+          - name: upload scan result artifact
+            uses: actions/upload-artifact@v4
+            with:
+              name: make-yaml-repos
+              path: data/pack-repos.json
+              retention-days: 14
