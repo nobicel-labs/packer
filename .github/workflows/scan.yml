@@ -14,8 +14,8 @@ jobs:
     steps:
       - name: Check make.yaml across organization repos
         env:
-          PAT: ${{ secrets.PACK_TOKEN }}
           ORG: ${{ inputs.org_name || github.repository_owner }}
+          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
         run: |
           set -euo pipefail
 
