@@ -30,10 +30,10 @@ jobs:
           repos=$(gh api --paginate "/orgs/${ORG}/repos?type=all" --jq '.[].name')
           pack_repo='[]'
 
-          echo "=== Scan Result make.yaml at: ${ORG} ==="
+          echo "=== ${ORG} Packer Scan Result ==="
           for repo in $repos; do
-            if gh api "/repos/${ORG}/${repo}/contents/make.yaml" --silent >/dev/null 2>&1; then
-              echo "[FOUND] ${ORG}/${repo}/make.yaml"
+            if gh api "/repos/${ORG}/${repo}/contents/make.json" --silent >/dev/null 2>&1; then
+              echo "[FOUND] ${ORG}/${repo}/make.json"
               pack_repo=$(jq --arg r "$repo" '. + [$r]' <<< "$pack_repo")
             else
               echo "[NOT FOUND] ${ORG}/${repo}"
