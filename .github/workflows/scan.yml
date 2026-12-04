@@ -32,8 +32,8 @@ jobs:
 
           echo "=== ${ORG} Packer Scan Result ==="
           for repo in $repos; do
-            if gh api "/repos/${ORG}/${repo}/contents/make.json" --silent >/dev/null 2>&1; then
-              echo "[FOUND] ${ORG}/${repo}/make.json"
+            if gh api "/repos/${ORG}/${repo}/contents/configs/make.json" --silent >/dev/null 2>&1; then
+              echo "[FOUND] ${ORG}/${repo}/configs/make.json"
               pack_repo=$(jq --arg r "$repo" '. + [$r]' <<< "$pack_repo")
             else
               echo "[NOT FOUND] ${ORG}/${repo}"
