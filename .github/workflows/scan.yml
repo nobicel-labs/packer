@@ -100,8 +100,21 @@ jobs:
             packer_cfg=$(gh api "/repos/${org}/${repo}/contents/configs/packers.json" \
               --jq '.content' | tr -d '\n' | base64 -d)
 
-            echo "Config for ${org}/${repo}:"
-            echo "$packer_cfg"
+            pkg_name=$(jq -r '.name // empty' <<< "$packer_cfg")
+            pkg_version=$(jq -r '.version // empty' <<< "$packer_cfg")
+            build_script=$(jq -r '.build.script // empty' <<< "$packer_cfg")
+            publish_enabled=$(jq -r '.publish.enabled // false' <<< "$packer_cfg")
+
+            echo "Package: ${pkg_name} (${pkg_version})"
+            echo "Build script: ${build_script}"
+            echo "Publish enabled: ${publish_enabled}"
+
+            jq -c '.targets[]? // empty' <<< "$packer_cfg" | while read -r target; do
+              os=$(jq -r '.os // empty' <<< "$target")
+              arch=$(jq -r '.arch // empty' <<< "$target")
+              fmt=$(jq -r '.format // empty' <<< "$target")
+              echo "  -> Target: ${os}/${arch} (${fmt})"
+            done
 
           done
       
