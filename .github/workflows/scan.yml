@@ -1,0 +1,31 @@
+name: scanrepo
+
+on:
+  workflow_dispatch:
+    inputs:
+      org_name:
+        description: "Input Organization Name"
+        required: true
+        type: string
+
+jobs:
+  scan-repos:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check make.yaml across organization repos
+        env:
+          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
+          ORG: ${{ inputs.org_name }}
+        run: |
+          set -euo pipefail
+
+          repos=$(gh api --paginate "/orgs/${ORG}/repos?type=all" --jq '.[].name')
+
+          echo "=== Hasil Scan make.yaml di org: ${ORG} ==="
+          for repo in $repos; do
+            if gh api "/repos/${ORG}/${repo}/contents/make.yaml" --silent >/dev/null 2>&1; then
+              echo "[FOUND]     ${ORG}/${repo}/make.yaml"
+            else
+              echo "[NOT FOUND] ${ORG}/${repo}"
+            fi
+          done
