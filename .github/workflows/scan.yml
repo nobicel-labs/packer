@@ -5,7 +5,7 @@ on:
     inputs:
       org_name:
         description: "Input Organization Name"
-        required: true
+        required: false
         type: string
 
 jobs:
