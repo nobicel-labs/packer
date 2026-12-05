@@ -74,6 +74,8 @@ pack_stat='';
 
 if [[ 'main' == $packs_mode ]];then
 
+	echo $local_make;
+	
 	test_pack=$(read_repo_stat "$local_make" ".sources.name")
 	echo $test_pack;
 
