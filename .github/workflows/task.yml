@@ -40,7 +40,8 @@ jobs:
           mkdir -p staged
 
           if [ ! -f "staged/pools.json" ]; then
-            echo "staged/pools.json not found — skipping dispatch (run ${BOOT_WORKFLOW} manually or check permissions)."
+            echo "staged/pools.json not found — triggering ${BOOT_WORKFLOW} to scan..."
+            gh workflow run "$BOOT_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
             exit 0
           fi
 
@@ -51,7 +52,8 @@ jobs:
           count=$(jq -r '.repos | length' staged/pools.json)
 
           if [ -z "$org" ] || [ "$count" -eq 0 ]; then
-            echo "Pool is empty (count=${count}) — nothing to dispatch."
+            echo "Pool is empty (count=${count}) — re-activating ${BOOT_WORKFLOW} (scan)..."
+            gh workflow run "$BOOT_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
             exit 0
           fi
 
@@ -70,7 +72,15 @@ jobs:
             echo '[]' > staged/active.json
           fi
 
-          # 3. Tambahkan sesi baru ke array bertingkat staged/active.json
+          # 3. Jalankan make.yml di dalam PACKER_REPO pada branch aktif
+          echo "=== [TASK] Activating ${MAKE_WORKFLOW} in ${PACKER_REPO} (ref: ${TARGET_BRANCH}) for ${target} ==="
+          if ! gh workflow run "$MAKE_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH" \
+            -f repo="$next_repo" \
+            -f target="$target" 2>/dev/null; then
+            gh workflow run "$MAKE_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
+          fi
+
+          # 4. Tambahkan sesi baru ke array bertingkat staged/active.json (hindari duplikat repo aktif)
           started_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           tmp_active=$(mktemp)
           jq \
@@ -79,7 +89,7 @@ jobs:
             --arg target "$target" \
             --arg workflow "$MAKE_WORKFLOW" \
             --arg started_at "$started_at" \
-            '. += [{
+            'map(select(.repo != $repo)) + [{
               org: $org,
               repo: $repo,
               target: $target,
@@ -93,7 +103,7 @@ jobs:
           echo "=== Updated staged/active.json ==="
           cat staged/active.json
 
-          # 4. Commit & push staged/pools.json dan staged/active.json
+          # 5. Commit & push staged/pools.json dan staged/active.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -102,7 +112,3 @@ jobs:
           git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${PACKER_REPO}.git"
           git pull --rebase origin "$TARGET_BRANCH"
           git push origin "HEAD:${TARGET_BRANCH}"
-
-          # 5. Aktifkan make.yml pada repository target
-          echo "=== [TASK] Activating ${MAKE_WORKFLOW} on ${target} ==="
-          gh workflow run "$MAKE_WORKFLOW" -R "$target"
