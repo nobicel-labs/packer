@@ -6,7 +6,7 @@ ROOT_DIRS="$(cd "${WORK_DIRS}/.." && pwd)"
 REPO_FILE="${REPO_FILE:-${ROOT_DIRS}/staged/active.json}"
 
 read_stat_file() {
-	
+
   local field="$1"
 
   if [[ ! -f "${REPO_FILE}" ]]; then
@@ -70,13 +70,13 @@ echo $packs_mode
 
 
 # check sources
-if [[ 'main' === $packs_mode ]];then
+if [[ 'main' == $packs_mode ]];then
 	if [[ -n $(pacman -Si "${local_make.sources.name}" 2> /dev/null) ]]; then
     	pack_stat=true;
 	fi
 fi
 
-if [[ ! -z  $pack_stat ]];then
+if [[ ! -z $pack_stat ]];then
 	echo $pack_stat;
 fi
 
