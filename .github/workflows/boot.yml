@@ -19,7 +19,7 @@ jobs:
       - name: check across organization repos
         id: scan
         env:
-          ORG: "nama-organisasi-kamu"
+          ORG: ${{ github.repository_owner }}
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
         run: |
           set -euo pipefail
