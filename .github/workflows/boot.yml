@@ -90,7 +90,7 @@ jobs:
           user_names=$(gh api "orgs/${ORG}" --jq '.name // .login' 2>/dev/null || gh api "users/${ORG}" --jq '.name // .login' 2>/dev/null || echo "$ORG")
           count=$(jq -r '.repos | length' staged/pools.json 2>/dev/null || echo 0)
 
-          message=$(printf "REBUILD REPOSITORY\n\nOrganization: %s\nRepositories will be rebuilt.\nTotal Packages: %s\n" \
+          message=$(printf "REBUILD REPOSITORY\n\nOrganization: %s\nTotal Packages: %s\n" \
             "$user_names" "$count")
 
           curl -fsSL \
