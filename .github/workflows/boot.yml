@@ -16,6 +16,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: clean staged state files
+        run: |
+          set -euo pipefail
+
+          mkdir -p staged
+          rm -f staged/active.json staged/finish.json staged/pools.json
+          echo "Cleaned staged/active.json, staged/finish.json, and staged/pools.json"
+
       - name: check across organization repos
         id: scan
         env:
@@ -60,14 +68,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add staged/pools.json
+          git add -A staged/
 
           if git diff --staged --quiet; then
-            echo "No changes in staged/pools.json; skip commit."
+            echo "No changes in staged/; skip commit."
             exit 0
           fi
 
-          git commit -m "chore(scan): update staged/pools.json"
+          git commit -m "chore(scan): clean staged state and update staged/pools.json"
           git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${TARGET_REPO}.git"
           git pull --rebase origin "$TARGET_BRANCH"
           git push origin "HEAD:${TARGET_BRANCH}"
