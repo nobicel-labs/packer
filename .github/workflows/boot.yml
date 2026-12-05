@@ -19,6 +19,7 @@ jobs:
       - name: clean staged state files
         run: |
           set -euo pipefail
+          trap 'echo "Step [clean staged state files] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
 
           mkdir -p staged
           rm -f staged/active.json staged/finish.json staged/pools.json
@@ -31,6 +32,7 @@ jobs:
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
         run: |
           set -euo pipefail
+          trap 'echo "Step [check across organization repos] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
 
           if ! command -v gh >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y gh
@@ -64,6 +66,7 @@ jobs:
           TARGET_BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          trap 'echo "Step [prepare pool data] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -119,5 +122,43 @@ jobs:
           TASK_WORKFLOW: "task.yml"
         run: |
           set -euo pipefail
+          trap 'echo "Step [trigger task management workflow] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
+
           echo "=== Triggering ${TASK_WORKFLOW} on ${PACKER_REPO} (ref: ${TARGET_BRANCH}) ==="
           gh workflow run "$TASK_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
+
+      - name: notify telegram on failure
+        if: failure()
+        env:
+          TELE_TOKEN: ${{ secrets.TELE_TOKEN }}
+          TELE_GROUP: ${{ secrets.TELE_GROUP }}
+          ORG: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.repository }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${TELE_TOKEN:-}" ] || [ -z "${TELE_GROUP:-}" ]; then
+            echo "Telegram secrets not set; skipping error notification."
+            exit 0
+          fi
+
+          error_detail="Unknown error (check workflow logs)"
+          if [ -s /tmp/boot_error.log ]; then
+            error_detail=$(tail -c 800 /tmp/boot_error.log)
+          fi
+
+          run_url="${SERVER_URL}/${REPO_NAME}/actions/runs/${RUN_ID}"
+          message=$(printf "REBUILD REPOSITORY FAILED\n\nOrganization: %s\nRepository: %s\nBranch: %s\nError: %s\nRun: %s\n" \
+            "$ORG" "$REPO_NAME" "$BRANCH_NAME" "$error_detail" "$run_url")
+
+          curl -fsSL \
+            --retry 3 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            --max-time 15 \
+            -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELE_GROUP}" \
+            --data-urlencode "text=${message}" >/dev/null
