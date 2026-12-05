@@ -2,10 +2,11 @@ name: Task Management
 
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: ["Rebuild Repository"]
-    types:
-      - completed
+  push:
+    branches:
+      - main
+    paths:
+      - "staged/pools.json"
 
 permissions:
   contents: write
@@ -13,7 +14,7 @@ permissions:
 jobs:
   dispatch-task:
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.actor != 'github-actions[bot]' || github.event_name == 'workflow_dispatch' }}
     steps:
       - name: checkout packer repository
         uses: actions/checkout@v5
@@ -40,8 +41,7 @@ jobs:
           mkdir -p staged
 
           if [ ! -f "staged/pools.json" ]; then
-            echo "staged/pools.json not found — triggering ${BOOT_WORKFLOW} to scan..."
-            gh workflow run "$BOOT_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
+            echo "staged/pools.json not found — skipping."
             exit 0
           fi
 
@@ -52,8 +52,7 @@ jobs:
           count=$(jq -r '.repos | length' staged/pools.json)
 
           if [ -z "$org" ] || [ "$count" -eq 0 ]; then
-            echo "Pool is empty (count=${count}) — re-activating ${BOOT_WORKFLOW} (scan)..."
-            gh workflow run "$BOOT_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
+            echo "Pool is empty (count=${count}) — nothing to dispatch."
             exit 0
           fi
 
