@@ -130,8 +130,8 @@ jobs:
       - name: notify telegram on failure
         if: failure()
         env:
-          TELE_TOKEN: ${{ secrets.TELE_TOKEN }}
-          TELE_GROUP: ${{ secrets.TELE_GROUP }}
+          TELE_TOKEN: ${{ secrets.ROOT_TOKEN }}
+          TELE_GROUP: ${{ secrets.ROOT_CHATS }}
           ORG: ${{ github.repository_owner }}
           REPO_NAME: ${{ github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
