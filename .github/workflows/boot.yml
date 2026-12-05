@@ -1,4 +1,4 @@
-name: scanrepo
+name: Job Agregator
 
 on:
   workflow_dispatch:
@@ -44,7 +44,7 @@ jobs:
 
           echo "=== ${ORG} Packer Scan Result ==="
           for repo in $repos; do
-            if gh api "/repos/${ORG}/${repo}/contents/builder/meta.json" --silent >/dev/null 2>&1; then
+            if gh api "/repos/${ORG}/${repo}/contents/configs/make.json" --silent >/dev/null 2>&1; then
               echo "[FOUND] ${ORG}/${repo}/builder/meta.json"
               pack_repo=$(jq --arg r "$repo" '. + [$r]' <<< "$pack_repo")
             else
@@ -85,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          # remove pre-installed SDKs and toolchains to ensure sufficient workspace for kernel compilation
+          # remove pre-installed SDKs and toolchains to ensure sufficient workspace for compilation
           rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android || true
 
 
@@ -143,8 +143,8 @@ jobs:
             # clone repo
             gh repo clone "${org}/${repo}" "$work_dir" -- --depth=1
 
-            meta_file="${work_dir}/builder/meta.json"
-            make_file="${work_dir}/builder/maker/load.sh"
+            meta_file="${work_dir}/configs/make.json"
+            make_file="${work_dir}/builder/make.*"
 
             # validate metadata
             if [ ! -f "$meta_file" ]; then

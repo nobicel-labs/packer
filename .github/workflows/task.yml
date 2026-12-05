@@ -1,0 +1,21 @@
+name: Job Manager
+
+on:
+  workflow_dispatch:
+    inputs:
+      org_name:
+        description: "Input Organization Name"
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      org_name:
+        required: false
+        type: string
+    secrets:
+      PACK_TOKEN:
+        required: true
+
+jobs:
+  init-build:
+    runs-on: ubuntu-latest
