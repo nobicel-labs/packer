@@ -77,6 +77,7 @@ jobs:
         env:
           TELE_TOKEN: ${{ secrets.TELE_TOKEN }}
           TELE_GROUP: ${{ secrets.TELE_GROUP }}
+          USER_NAMES: $(gh api "orgs/${{ github.repository_owner }}" --jq '.name // .login')
           ORG: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
@@ -90,7 +91,7 @@ jobs:
           repo_list=$(jq -r '.repos[]? // empty' staged/pools.json 2>/dev/null | sed 's/^/- /')
           [ -z "$repo_list" ] && repo_list="(none)"
 
-          message=$(printf "Rebuild ${ORG} Package Repository \nOrganization: %s\nRegistered repositories will be rebuilt.\nTotal Packages to rebuild on this iteration: %s\n\n" \
+          message=$(printf "PACKAGE REPOSITORY REBUILD \n \n Organization: %s\n Total Packages: %s\n\n" \
             "$ORG" "$count" )
 
           curl -fsSL -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
