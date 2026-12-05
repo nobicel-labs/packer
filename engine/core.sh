@@ -6,6 +6,12 @@ ROOT_DIR="$(cd "${CORE_DIR}/.." && pwd)"
 OUT_DIR="${ROOT_DIR}/out"
 WORK_DIR="${ROOT_DIR}/.work"
 ACTIVE_FILE="${ACTIVE_FILE:-${ROOT_DIR}/staged/active.json}"
+
+
+jq '.' $ACTIVE_FILE
+
+
+return
 FETCHED_META="${WORK_DIR}/active-config.json"
 META_FILE="${META_FILE:-${FETCHED_META}}"
 
