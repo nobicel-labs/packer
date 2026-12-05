@@ -1,9 +1,0 @@
-[
-  {
-    "org": "radova-packs",
-    "repo": "kernels",
-    "target": "radova-packs/kernels",
-    "workflow": "make.yml",
-    "started_at": "2026-12-05T21:57:04Z"
-  }
-]
