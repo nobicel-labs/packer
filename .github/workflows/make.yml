@@ -14,15 +14,37 @@ permissions:
 jobs:
   pool-repos:
     runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+      options: --user root
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
     steps:
-      - name: Checkout repository
+      - name: checkout repository
         uses: actions/checkout@v5
         with:
           persist-credentials: false
+      
+      - name: reclaim disk space
+        run: |
+          # Remove pre-installed SDKs and toolchains to ensure sufficient workspace for kernel compilation
+          rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android || true
 
-      - name: Check metadata and version
+      - name: prepare system dependencies
+        run: |
+          # Synchronize package databases and upgrade base system
+          pacman -Syu --noconfirm
+
+          # Install required toolchain, GitHub CLI, compression utilities, and kernel build dependencies
+          pacman -S --noconfirm git github-cli
+
+      - name: prepare unprivileged user
+        run: |
+          # Create dedicated non-root user as required by Arch Linux's makepkg
+          useradd -m builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+
+      - name: prepare package build
         id: check
         shell: bash
         env:

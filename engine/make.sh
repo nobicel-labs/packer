@@ -39,11 +39,6 @@ read_repo_stat() {
 }
 
 local_repo=$(read_stat_file "target")
-[[ -n "$local_repo" ]] || {
-  echo "Target not found in ${REPO_FILE}" >&2
-  exit 1
-}
-
 local_vers=$(gh release view -R "$local_repo" --json tagName -q .tagName 2>/dev/null || echo "false")
 
 local_make=$(
@@ -53,11 +48,16 @@ local_make=$(
     | jq -ec .
 )
 
-printf 'Repo: %s\n' "$local_repo"
-printf 'Vers: %s\n' "$local_vers"
-printf 'Make JSON: %s\n' "$local_make"
-
 packs_name=$(read_repo_stat "$local_make" "name")
 packs_kind=$(read_repo_stat "$local_make" "kind")
 packs_mode=$(read_repo_stat "$local_make" "mode")
-printf 'Build Type: %s\n' "$packs_mode"
+p
+
+# check sources
+if [[ 'main' === $packs_mode ]];then
+	if [[ -n $(pacman -Si "${local_make.sources.name}" 2> /dev/null) ]]; then
+    	pack_stat=true;
+	fi
+fi
+
+echo $source_stat;
