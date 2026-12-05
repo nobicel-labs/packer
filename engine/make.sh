@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT_DIRS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK_DIRS="${ROOT_DIRS}/.work"
 
+ls $WORK_DIRS;
+
 # shellcheck source=engine/core.sh
 source "${ROOT_DIRS}/core.sh"
 
@@ -11,7 +13,6 @@ source "${ROOT_DIRS}/core.sh"
 local_repo=$(read_active_file "target")
 local_vers=$(gh release view -R $local_repo --json tagName -q .tagName 2>/dev/null || echo "false" ) 
 
-ls $WORK_DIRS;
 
 echo $local_repo;
 echo $local_vers;
