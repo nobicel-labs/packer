@@ -36,6 +36,13 @@ jobs:
             sudo apt-get update && sudo apt-get install -y gh
           fi
 
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${PACKER_REPO}.git"
+
+          git fetch origin "$TARGET_BRANCH"
+          git checkout -B "$TARGET_BRANCH" "origin/${TARGET_BRANCH}"
+
           mkdir -p staged
 
           if [ ! -f "staged/pools.json" ]; then
@@ -58,54 +65,76 @@ jobs:
           target="${org}/${next_repo}"
 
           echo "=== [TASK] Executing ${next_repo} (remaining before pop: ${count}) ==="
-
-          # 1. Hapus repo yang sedang dieksekusi dari staged/pools.json
-          tmp_pools=$(mktemp)
-          jq --arg r "$next_repo" '.repos |= map(select(. != $r))' staged/pools.json > "$tmp_pools"
-          mv "$tmp_pools" staged/pools.json
-
-          # 2. Pastikan staged/active.json berupa array JSON
-          if [ ! -s "staged/active.json" ] || ! jq -e 'type == "array"' staged/active.json >/dev/null 2>&1; then
-            echo '[]' > staged/active.json
-          fi
-
-          # 3. Jalankan make.yml di dalam PACKER_REPO pada branch aktif
           echo "=== [TASK] Activating ${MAKE_WORKFLOW} in ${PACKER_REPO} (ref: ${TARGET_BRANCH}) for ${target} ==="
+
           if ! gh workflow run "$MAKE_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH" \
             -f repo="$next_repo" \
             -f target="$target" 2>/dev/null; then
             gh workflow run "$MAKE_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
           fi
 
-          # 4. Tambahkan sesi baru ke staged/active.json tanpa duplikat repo aktif
           started_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          tmp_active=$(mktemp)
-          jq \
-            --arg org "$org" \
-            --arg repo "$next_repo" \
-            --arg target "$target" \
-            --arg workflow "$MAKE_WORKFLOW" \
-            --arg started_at "$started_at" \
-            'map(select(.repo != $repo)) + [{
-              org: $org,
-              repo: $repo,
-              target: $target,
-              workflow: $workflow,
-              started_at: $started_at
-            }]' staged/active.json > "$tmp_active"
-          mv "$tmp_active" staged/active.json
+          max_retries=5
+          attempt=1
 
-          echo "=== Updated staged/pools.json ==="
-          cat staged/pools.json
-          echo "=== Updated staged/active.json ==="
-          cat staged/active.json
+          while [ "$attempt" -le "$max_retries" ]; do
+            git fetch origin "$TARGET_BRANCH"
+            git checkout -B "$TARGET_BRANCH" "origin/${TARGET_BRANCH}"
 
-          # 5. Commit & push staged/pools.json dan staged/active.json
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            mkdir -p staged
 
-          git add staged/pools.json staged/active.json
-          git commit -m "chore(task): move ${next_repo} to active.json and pop from pools.json"
-          git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${PACKER_REPO}.git"
-          git pull --rebase origin "$TARGET_BRANCH"
-          git push origin "HEAD:${TARGET_BRANCH}"
+            if [ ! -f "staged/pools.json" ]; then
+              echo "staged/pools.json missing on origin/${TARGET_BRANCH}; nothing to update."
+              exit 0
+            fi
+
+            tmp_pools=$(mktemp)
+            jq --arg r "$next_repo" '.repos |= map(select(. != $r))' staged/pools.json > "$tmp_pools"
+            mv "$tmp_pools" staged/pools.json
+
+            if [ ! -s "staged/active.json" ] || ! jq -e 'type == "array"' staged/active.json >/dev/null 2>&1; then
+              echo '[]' > staged/active.json
+            fi
+
+            tmp_active=$(mktemp)
+            jq \
+              --arg org "$org" \
+              --arg repo "$next_repo" \
+              --arg target "$target" \
+              --arg workflow "$MAKE_WORKFLOW" \
+              --arg started_at "$started_at" \
+              'map(select(.repo != $repo)) + [{
+                org: $org,
+                repo: $repo,
+                target: $target,
+                workflow: $workflow,
+                started_at: $started_at
+              }]' staged/active.json > "$tmp_active"
+            mv "$tmp_active" staged/active.json
+
+            echo "=== Updated staged/pools.json ==="
+            cat staged/pools.json
+            echo "=== Updated staged/active.json ==="
+            cat staged/active.json
+
+            git add staged/pools.json staged/active.json
+
+            if git diff --staged --quiet; then
+              echo "No changes in staged/ to commit."
+              exit 0
+            fi
+
+            git commit -m "chore(task): move ${next_repo} to active.json and pop from pools.json"
+
+            if git push origin "HEAD:${TARGET_BRANCH}"; then
+              echo "Successfully pushed state for ${next_repo} on attempt ${attempt}."
+              exit 0
+            fi
+
+            echo "Push rejected due to concurrent update (attempt ${attempt}/${max_retries}); retrying..."
+            attempt=$((attempt + 1))
+            sleep 2
+          done
+
+          echo "Failed to push state after ${max_retries} attempts."
+          exit 1
