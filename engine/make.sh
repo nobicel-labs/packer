@@ -9,7 +9,7 @@ source "${ROOT_DIR}/core.sh"
 
 
 jq '.' $ACTIVE_FILE
-echo $MAKE_SCRIPT_DIR;
+echo $ROOT_DIR;
 
 
 return;
