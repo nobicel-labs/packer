@@ -55,6 +55,7 @@ jobs:
           done
 
           mkdir -p staged
+          
           jq --arg org "$ORG" --argjson repos "$pack_repo" \
             '{org: $org, repos: $repos}' <<< '{}' > staged/pools.json
           cat staged/pools.json
