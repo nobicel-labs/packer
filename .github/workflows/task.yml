@@ -1,4 +1,4 @@
-name: Taski Management
+name: Task Management
 
 on:
   workflow_dispatch:
