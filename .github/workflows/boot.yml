@@ -91,8 +91,8 @@ jobs:
           repo_list=$(jq -r '.repos[]? // empty' staged/pools.json 2>/dev/null | sed 's/^/- /')
           [ -z "$repo_list" ] && repo_list="(none)"
 
-          message=$(printf "PACKAGE REPOSITORY REBUILD \n \n Organization: %s\n Total Packages: %s\n\n" \
-            "$ORG" "$count" )
+          message=$(printf "REBUILD REPOSITORY \n \n Organization: %s\n Total Packages: %s\n\n" \
+            "$USER_NAMES" "$count" )
 
           curl -fsSL -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELE_GROUP}" \
