@@ -22,6 +22,7 @@ read_stat_file() {
 }
 
 read_repo_stat() {
+
   local json_str="$1"
   local field="$2"
   local value
@@ -38,9 +39,15 @@ read_repo_stat() {
   printf '%s\n' "${value}"
 }
 
+echo "prep step 1"
 local_repo=$(read_stat_file "target")
-local_vers=$(gh release view -R "$local_repo" --json tagName -q .tagName 2>/dev/null || echo "false")
+echo $local_repo
 
+echo "prep step 2"
+local_vers=$(gh release view -R "$local_repo" --json tagName -q .tagName 2>/dev/null || echo "false")
+echo $local_repo
+
+echo "prep step 3"
 local_make=$(
   gh api "repos/${local_repo}/contents/configs/make.json" --jq '.content // empty' \
     | tr -d '\n' \
@@ -48,10 +55,18 @@ local_make=$(
     | jq -ec .
 )
 
+echo "prep step 4"
 packs_name=$(read_repo_stat "$local_make" "name")
+echo $packs_name
+
+echo "prep step 5"
 packs_kind=$(read_repo_stat "$local_make" "kind")
+echo $packs_kind
+
+echo "prep step 6"
 packs_mode=$(read_repo_stat "$local_make" "mode")
-p
+echo $packs_mode
+
 
 # check sources
 if [[ 'main' === $packs_mode ]];then
@@ -60,4 +75,7 @@ if [[ 'main' === $packs_mode ]];then
 	fi
 fi
 
-echo $source_stat;
+if [[ ! -z  $pack_stat ]];then
+	echo $pack_stat;
+fi
+
