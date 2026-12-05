@@ -1,0 +1,17 @@
+{
+  "org": "radova-packs",
+  "repos": [
+    "kernels",
+    "posture",
+    "noctalia",
+    "gtk3",
+    "gtk4",
+    "kitty",
+    "noctalia-greeter",
+    "fastfetch",
+    "networkmanager",
+    "plymouth",
+    "shelly",
+    "onlyoffice"
+  ]
+}
