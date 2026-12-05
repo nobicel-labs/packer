@@ -5,7 +5,9 @@ CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${CORE_DIR}/.." && pwd)"
 OUT_DIR="${ROOT_DIR}/out"
 WORK_DIR="${ROOT_DIR}/.work"
-META_FILE="${ROOT_DIR}/configs/make.json"
+ACTIVE_FILE="${ACTIVE_FILE:-${ROOT_DIR}/staged/active.json}"
+FETCHED_META="${WORK_DIR}/active-config.json"
+META_FILE="${META_FILE:-${FETCHED_META}}"
 
 STEP_FILE="/tmp/task_step.name"
 ERR_LOG="/tmp/task_error.log"
@@ -42,8 +44,64 @@ require_bins() {
   done
 }
 
+read_active_entry() {
+  local field="$1"
+  [[ -f "${ACTIVE_FILE}" ]] || {
+    echo "Active state file not found: ${ACTIVE_FILE}" >&2
+    return 1
+  }
+  jq -e 'type == "array" and length > 0' "${ACTIVE_FILE}" >/dev/null
+  jq -r ".[0].${field} // empty" "${ACTIVE_FILE}"
+}
+
+resolve_config_path() {
+  local org="$1" repo="$2" target="$3"
+  if [[ -n "${CONFIG_PATH:-}" ]]; then
+    printf '%s\n' "${CONFIG_PATH}"
+    return 0
+  fi
+  local pattern="${CONFIG_PATH_PATTERN:-configs/{org}/{repo}.json}"
+  pattern="${pattern//\{org\}/$org}"
+  pattern="${pattern//\{repo\}/$repo}"
+  pattern="${pattern//\{target\}/$target}"
+  printf '%s\n' "$pattern"
+}
+
+fetch_remote_config() {
+  local org="$1" repo="$2" target="$3"
+  local cfg_repo="${CONFIG_REPO:-}"
+  local cfg_ref="${CONFIG_REF:-}"
+  local cfg_path api_url
+
+  [[ -n "$cfg_repo" ]] || {
+    echo "CONFIG_REPO is not set" >&2
+    return 1
+  }
+
+  cfg_path=$(resolve_config_path "$org" "$repo" "$target")
+  api_url="repos/${cfg_repo}/contents/${cfg_path}"
+  [[ -n "$cfg_ref" ]] && api_url="${api_url}?ref=${cfg_ref}"
+
+  echo "Fetching config (${cfg_path}) from ${cfg_repo}${cfg_ref:+@${cfg_ref}}..."
+  gh api "$api_url" --jq '.content // empty' \
+    | tr -d '\n' \
+    | base64 -d > "${FETCHED_META}"
+
+  [[ -s "${FETCHED_META}" ]] || {
+    echo "Config file is empty or not found: ${cfg_repo}/${cfg_path}" >&2
+    return 1
+  }
+
+  jq -e . "${FETCHED_META}" >/dev/null
+  META_FILE="${FETCHED_META}"
+}
+
 meta_get() {
   local query="$1"
+  [[ -f "${META_FILE}" ]] || {
+    echo "Metadata file not available: ${META_FILE}" >&2
+    return 1
+  }
   jq -r "$query // empty" "${META_FILE}"
 }
 
@@ -61,7 +119,7 @@ validate_meta() {
   case "$kind" in
     make|pack|sync|appimage) ;;
     *)
-      echo "Invalid kind in make.json: ${kind}" >&2
+      echo "Invalid kind in config: ${kind}" >&2
       return 1
       ;;
   esac
@@ -69,14 +127,14 @@ validate_meta() {
   case "$mode" in
     main|aur|aur-bin|source|appimage) ;;
     *)
-      echo "Invalid source.mode in make.json: ${mode}" >&2
+      echo "Invalid source.mode in config: ${mode}" >&2
       return 1
       ;;
   esac
 }
 
 get_repo_release_version() {
-  local repo="${TARGET_REPO:-${GITHUB_REPOSITORY:-}}"
+  local repo="${TARGET_REPO:-}"
   [[ -n "$repo" ]] || { echo ""; return 0; }
   gh api "repos/${repo}/releases/latest" --jq '.tag_name // empty' 2>/dev/null || true
 }
@@ -118,7 +176,7 @@ publish_artifact() {
 
   case "$dest" in
     github-release)
-      echo "Publishing artifacts from ${OUT_DIR} to GitHub Release (${TARGET_REPO:-${GITHUB_REPOSITORY:-local}})"
+      echo "Publishing artifacts from ${OUT_DIR} to GitHub Release (${TARGET_REPO:-unknown})"
       ;;
     *)
       echo "Unsupported publish destination: ${dest}" >&2
@@ -144,13 +202,14 @@ send_telegram() {
 }
 
 notify_error() {
-  local step log_tail msg
+  local step log_tail target msg
   step=$(current_step)
   log_tail=$(tail -n 25 "${ERR_LOG}" 2>/dev/null || true)
+  target=$(read_active_entry "target" 2>/dev/null || echo "${TARGET_REPO:-${GITHUB_REPOSITORY:-local}}")
 
-  msg=$(printf '❌ *Make Workflow Failed*\n• Workflow: `%s`\n• Repo: `%s`\n• Step: `%s`\n```\n%s\n```' \
+  msg=$(printf '❌ *Make Workflow Failed*\n• Workflow: `%s`\n• Target: `%s`\n• Step: `%s`\n```\n%s\n```' \
     "${GITHUB_WORKFLOW:-make.yml}" \
-    "${GITHUB_REPOSITORY:-local}" \
+    "$target" \
     "$step" \
     "$log_tail")
 
