@@ -18,6 +18,30 @@ ERR_LOG="/tmp/task_error.log"
 mkdir -p /tmp "${OUT_DIR}" "${WORK_DIR}"
 : >> "${ERR_LOG}"
 
+
+
+read_active_file() {
+
+    local field="$1"
+
+    [[ -f "${ACTIVE_FILE}" ]] || {
+      echo "Active state file not found: ${ACTIVE_FILE}" >&2
+      return 1
+    }
+    jq -e 'type == "array" and length > 0' "${ACTIVE_FILE}" >/dev/null
+    jq -r ".[0].${field} // empty" "${ACTIVE_FILE}"
+}
+
+
+
+
+
+
+
+
+
+
+
 set_step() {
   printf '%s\n' "$1" > "${STEP_FILE}"
 }
@@ -48,13 +72,14 @@ require_bins() {
 }
 
 read_active_entry() {
-  local field="$1"
-  [[ -f "${ACTIVE_FILE}" ]] || {
-    echo "Active state file not found: ${ACTIVE_FILE}" >&2
-    return 1
-  }
-  jq -e 'type == "array" and length > 0' "${ACTIVE_FILE}" >/dev/null
-  jq -r ".[0].${field} // empty" "${ACTIVE_FILE}"
+
+    local field="$1"
+    [[ -f "${ACTIVE_FILE}" ]] || {
+      echo "Active state file not found: ${ACTIVE_FILE}" >&2
+      return 1
+    }
+    jq -e 'type == "array" and length > 0' "${ACTIVE_FILE}" >/dev/null
+    jq -r ".[0].${field} // empty" "${ACTIVE_FILE}"
 }
 
 resolve_config_path() {

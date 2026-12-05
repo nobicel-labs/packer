@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIRS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORK_DIRS="${ROOT_DIRS}/.work"
 
 # shellcheck source=engine/core.sh
-source "${ROOT_DIR}/core.sh"
+source "${ROOT_DIRS}/core.sh"
 
 
-jq '.' $ACTIVE_FILE
-echo $ROOT_DIR;
+local_repo=$(read_active_file "target")
+local_vers=$(gh release view -R $local_repo --json tagName -q .tagName 2>/dev/null || echo "false" ) 
+
+ls $WORK_DIRS;
+
+echo $local_repo;
+echo $local_vers;
 
 
 return;
