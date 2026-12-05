@@ -1,4 +1,4 @@
-name: Job Manager
+name: Task Initiator
 
 on:
   workflow_dispatch:

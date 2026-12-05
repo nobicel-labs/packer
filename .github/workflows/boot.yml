@@ -1,4 +1,4 @@
-name: Job Agregator
+name: Task Initiator
 
 on:
   workflow_dispatch:
