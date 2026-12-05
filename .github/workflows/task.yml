@@ -24,11 +24,10 @@ jobs:
       - name: evaluate staged/pools.json, update state, and dispatch
         id: dispatch
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
           PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKER_REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
-          BOOT_WORKFLOW: "boot.yml"
           MAKE_WORKFLOW: "make.yml"
         run: |
           set -euo pipefail
@@ -78,7 +77,7 @@ jobs:
             gh workflow run "$MAKE_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
           fi
 
-          # 4. Tambahkan sesi baru ke array bertingkat staged/active.json (hindari duplikat repo aktif)
+          # 4. Tambahkan sesi baru ke staged/active.json tanpa duplikat repo aktif
           started_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           tmp_active=$(mktemp)
           jq \
