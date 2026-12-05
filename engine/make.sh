@@ -25,7 +25,12 @@ read_stat_file() {
 
 
 local_repo=$(read_stat_file "target")
+echo $local_repo;
+
 local_vers=$(gh release view -R $local_repo --json tagName -q .tagName 2>/dev/null || echo "false" ) 
+
+echo $local_vers;
+
 local_make=$(
 	gh api "repos/${local_repo}/configs/make.json" --jq '.content // empty' \
 		| tr -d '\n' \
@@ -33,8 +38,8 @@ local_make=$(
 		| jq -ec .
 )
 
-echo $local_repo;
-echo $local_vers;
+
+
 echo $local_make;
 
 
