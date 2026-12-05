@@ -19,11 +19,15 @@ on:
 jobs:
   scan-repos:
     runs-on: ubuntu-latest
+    outputs:
+      org: ${{ steps.scan.outputs.org }}
+      repos: ${{ steps.scan.outputs.repos }}
     steps:
       - name: register packer repository
         uses: actions/checkout@v5
 
       - name: check across organization repos
+        id: scan
         env:
           ORG: ${{ inputs.org_name || github.repository_owner }}
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
@@ -40,8 +44,8 @@ jobs:
 
           echo "=== ${ORG} Packer Scan Result ==="
           for repo in $repos; do
-            if gh api "/repos/${ORG}/${repo}/contents/configs/packers.json" --silent >/dev/null 2>&1; then
-              echo "[FOUND] ${ORG}/${repo}/configs/packers.json"
+            if gh api "/repos/${ORG}/${repo}/contents/builder/meta.json" --silent >/dev/null 2>&1; then
+              echo "[FOUND] ${ORG}/${repo}/builder/meta.json"
               pack_repo=$(jq --arg r "$repo" '. + [$r]' <<< "$pack_repo")
             else
               echo "[NOT FOUND] ${ORG}/${repo}"
@@ -80,7 +84,7 @@ jobs:
           name: pack-repos
           path: /tmp/scan
 
-      - name: process repos with configs/packers.json
+      - name: process repos
         env:
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
         run: |
@@ -91,30 +95,61 @@ jobs:
           fi
 
           org=$(jq -r '.org' /tmp/scan/pack-repos.json)
-          repo=$(jq -r '.repos[]' /tmp/scan/pack-repos.json)
+          repos=$(jq -r '.repos[]' /tmp/scan/pack-repos.json)
 
-          for repo in $repo; do
+          for repo in $repos; do
 
             echo "=== Processing ${org}/${repo} ==="
 
-            packer_cfg=$(gh api "/repos/${org}/${repo}/contents/configs/packers.json" \
-              --jq '.content' | tr -d '\n' | base64 -d)
+            # prepare working directory
+            work_dir="/tmp/build/${org}/${repo}"
+            rm -rf "$work_dir"
+            mkdir -p "$work_dir"
 
+
+            # clone repo
+            gh repo clone "${org}/${repo}" "$work_dir" -- --depth=1
+
+
+            meta_file="${work_dir}/builder/meta.json"
+            make_file="${work_dir}/builder/maker/load.sh"
+
+
+            # validate metadata
+            if [ ! -f "$meta_file" ]; then
+              echo "Warning: ${meta_file} not found, skip package." >&2
+              continue
+            fi
+
+            # validate builder
+            if [ ! -f "$make_file" ]; then
+              echo "Warning: ${make_file} not found, skip package." >&2
+              continue
+            fi
+
+            packer_cfg=$(cat "$meta_file")
             pkg_name=$(jq -r '.name // empty' <<< "$packer_cfg")
             pkg_version=$(jq -r '.version // empty' <<< "$packer_cfg")
             build_script=$(jq -r '.build.script // empty' <<< "$packer_cfg")
             publish_enabled=$(jq -r '.publish.enabled // false' <<< "$packer_cfg")
 
-            echo "Package: ${pkg_name} (${pkg_version})"
-            echo "Build script: ${build_script}"
-            echo "Publish enabled: ${publish_enabled}"
 
-            jq -c '.targets[]? // empty' <<< "$packer_cfg" | while read -r target; do
-              os=$(jq -r '.os // empty' <<< "$target")
-              arch=$(jq -r '.arch // empty' <<< "$target")
-              fmt=$(jq -r '.format // empty' <<< "$target")
-              echo "  -> Target: ${os}/${arch} (${fmt})"
-            done
+            # export agar bisa langsung diakses oleh builder/maker/load.sh
+            export ORG="$org"
+            export REPO="$repo"
+            export WORK_DIR="$work_dir"
+            export PKG_NAME="$pkg_name"
+            export PACKER_CFG="$packer_cfg"
+            export PKG_VERSION="$pkg_version"
+            export BUILD_SCRIPT="$build_script"
+            export PUBLISH_ENABLED="$publish_enabled"
+
+            # Running on subshell for clean build
+            (
+              cd "$work_dir"
+              # shellcheck disable=SC1091
+              source builder/maker/load.sh
+            )
 
           done
       
