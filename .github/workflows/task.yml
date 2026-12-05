@@ -2,11 +2,10 @@ name: Task Management
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "staged/pools.json"
+  workflow_run:
+    workflows: ["Rebuild Repository"]
+    types:
+      - completed
 
 permissions:
   contents: write
@@ -14,7 +13,7 @@ permissions:
 jobs:
   dispatch-task:
     runs-on: ubuntu-latest
-    if: ${{ github.actor != 'github-actions[bot]' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - name: checkout packer repository
         uses: actions/checkout@v5
@@ -25,7 +24,7 @@ jobs:
       - name: evaluate staged/pools.json, update state, and dispatch
         id: dispatch
         env:
-          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKER_REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
