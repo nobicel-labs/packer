@@ -1,4 +1,4 @@
-name: Buil Initiator
+name: Package Builder
 
 on:
   workflow_dispatch:

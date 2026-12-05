@@ -1,4 +1,4 @@
-name: Task Activator
+name: Task Managers
 
 on:
   workflow_dispatch:

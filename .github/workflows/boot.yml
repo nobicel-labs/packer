@@ -1,4 +1,4 @@
-name: Repository Build
+name: Rebuild Repository 
 
 on:
   workflow_dispatch:
