@@ -80,11 +80,29 @@ jobs:
       - name: checkout packer repository
         uses: actions/checkout@v5
 
-      - name: install archlinux
+
+      - name: reclaim runner disk space
         run: |
           set -euo pipefail
 
+          # remove pre-installed SDKs and toolchains to ensure sufficient workspace for kernel compilation
+          rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android || true
+
+
+      - name: update and install dependencies
+        run: |
+          set -euo pipefail
+
+          # synchronize package databases and upgrade base system
+          pacman -Syu --noconfirm
+
+          # install required toolchain
           pacman -Syu --noconfirm base-devel git jq github-cli sudo
+
+
+      - name: prepare user builder
+        run: |
+          set -euo pipefail
 
           if ! id -u builder >/dev/null 2>&1; then
             useradd -m -G wheel builder
@@ -96,13 +114,15 @@ jobs:
           mkdir -p /tmp/scan /tmp/build
           chown -R builder:builder /tmp/scan /tmp/build
 
+
       - name: download scan artifact
         uses: actions/download-artifact@v5
         with:
           name: pack-repos
           path: /tmp/scan
 
-      - name: start repository build 
+
+      - name: start build packages  
         env:
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
         run: |
@@ -120,14 +140,11 @@ jobs:
             rm -rf "$work_dir"
             mkdir -p "$work_dir"
 
-
             # clone repo
             gh repo clone "${org}/${repo}" "$work_dir" -- --depth=1
 
-
             meta_file="${work_dir}/builder/meta.json"
             make_file="${work_dir}/builder/maker/load.sh"
-
 
             # validate metadata
             if [ ! -f "$meta_file" ]; then
@@ -146,7 +163,6 @@ jobs:
             pkg_version=$(jq -r '.version // empty' <<< "$packer_cfg")
             build_script=$(jq -r '.build.script // empty' <<< "$packer_cfg")
             publish_enabled=$(jq -r '.publish.enabled // false' <<< "$packer_cfg")
-
 
             # export agar bisa langsung diakses oleh builder/maker/load.sh
             export ORG="$org"
