@@ -30,5 +30,13 @@ jobs:
           TARGET_REPO: ${{ github.repository }}
           FORCE_BUILD: ${{ inputs.force_build }}
         run: |
+          ls -la
+          ls -la engine auxilery configs 2>/dev/null || true
           bash engine/make.sh meta
-          bash engine/make.sh version
+          bash engine/make.sh version || {
+            echo "--- /tmp/task_step.name ---"
+            cat /tmp/task_step.name 2>/dev/null || true
+            echo "--- /tmp/task_error.log ---"
+            cat /tmp/task_error.log 2>/dev/null || true
+            exit 1
+          }
