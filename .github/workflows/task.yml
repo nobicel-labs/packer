@@ -171,7 +171,7 @@ jobs:
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
           PACKER_REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
-          MAKE_WORKFLOW: "make.yml"
+          MAKE_WORKFLOW: "make1.yml"
         run: |
           set -Eeuo pipefail
           trap 'echo "Step [trigger make workflow] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/task_error.log' ERR
