@@ -1,4 +1,4 @@
-name: Task Planer
+name: Repository Build
 
 on:
   workflow_dispatch:
@@ -46,7 +46,7 @@ jobs:
             '{org: $org, repos: $repos}' <<< '{}' > staged/pools.json
           cat staged/pools.json
 
-      - name: save staged/pools.json to repository
+      - name: prepare pool data
         env:
           PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPO: ${{ github.repository }}
@@ -69,9 +69,29 @@ jobs:
           git pull --rebase origin "$TARGET_BRANCH"
           git push origin "HEAD:${TARGET_BRANCH}"
 
-      - name: upload scan result artifact
-        uses: actions/upload-artifact@v5
-        with:
-          name: pools
-          path: staged/pools.json
-          retention-days: 14
+
+      - name: notify telegram on repo scan
+        if: success()
+        env:
+          TELE_TOKEN: ${{ secrets.TELE_TOKEN }}
+          TELE_GROUP: ${{ secrets.TELE_GROUP }}
+          ORG: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${TELE_TOKEN:-}" ] || [ -z "${TELE_GROUP:-}" ]; then
+            echo "Telegram secrets not set; skipping notification."
+            exit 0
+          fi
+
+          count=$(jq -r '.repos | length' staged/pools.json 2>/dev/null || echo 0)
+          repo_list=$(jq -r '.repos[]? // empty' staged/pools.json 2>/dev/null | sed 's/^/• /')
+          [ -z "$repo_list" ] && repo_list="(tidak ada)"
+
+          message=$(printf "🔍 *Boot Scan Selesai*\n*Org:* \`%s\`\n*Terdaftar:* %s repo\n\n%s" \
+            "$ORG" "$count" "$repo_list")
+
+          curl -fsSL -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELE_GROUP}" \
+            --data-urlencode "text=${message}" \
+            --data-urlencode "parse_mode=Markdown" >/dev/null
