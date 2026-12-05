@@ -40,8 +40,7 @@ jobs:
           mkdir -p staged
 
           if [ ! -f "staged/pools.json" ]; then
-            echo "staged/pools.json not found — triggering ${BOOT_WORKFLOW} to scan..."
-            gh workflow run "$BOOT_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
+            echo "staged/pools.json not found — skipping dispatch (run ${BOOT_WORKFLOW} manually or check permissions)."
             exit 0
           fi
 
@@ -52,8 +51,7 @@ jobs:
           count=$(jq -r '.repos | length' staged/pools.json)
 
           if [ -z "$org" ] || [ "$count" -eq 0 ]; then
-            echo "Pool is empty (count=${count}) — re-activating ${BOOT_WORKFLOW} (scan)..."
-            gh workflow run "$BOOT_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
+            echo "Pool is empty (count=${count}) — nothing to dispatch."
             exit 0
           fi
 
