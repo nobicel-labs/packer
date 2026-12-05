@@ -40,7 +40,7 @@ jobs:
               echo "[REGISTER] ${ORG}/${repo}/configs/make.json"
               pack_repo=$(jq --arg r "$repo" '. + [$r]' <<< "$pack_repo")
             else
-              echo "[SKIPING] ${ORG}/${repo}"
+              echo "[SKIPPING] ${ORG}/${repo}"
             fi
           done
 
@@ -72,12 +72,12 @@ jobs:
           git pull --rebase origin "$TARGET_BRANCH"
           git push origin "HEAD:${TARGET_BRANCH}"
 
-      - name: notify telegram on repo scan
+      - name: notify telegram after repo scan
         if: success()
         env:
           TELE_TOKEN: ${{ secrets.TELE_TOKEN }}
           TELE_GROUP: ${{ secrets.TELE_GROUP }}
-          USER_NAMES: $(gh api "orgs/${{ github.repository_owner }}" --jq '.name // .login')
+          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
           ORG: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
@@ -87,13 +87,17 @@ jobs:
             exit 0
           fi
 
+          user_names=$(gh api "orgs/${ORG}" --jq '.name // .login' 2>/dev/null || gh api "users/${ORG}" --jq '.name // .login' 2>/dev/null || echo "$ORG")
           count=$(jq -r '.repos | length' staged/pools.json 2>/dev/null || echo 0)
-          repo_list=$(jq -r '.repos[]? // empty' staged/pools.json 2>/dev/null | sed 's/^/- /')
-          [ -z "$repo_list" ] && repo_list="(none)"
 
-          message=$(printf "REBUILD REPOSITORY \n \n Organization: %s\n Total Packages: %s\n\n" \
-            "${USER_NAMES}" "$count" )
+          message=$(printf "REBUILD REPOSITORY\n\nOrganization: %s\nRepositories will be rebuilt.\nTotal Packages: %s\n" \
+            "$user_names" "$count")
 
-          curl -fsSL -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
+          curl -fsSL \
+            --retry 3 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            --max-time 15 \
+            -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELE_GROUP}" \
             --data-urlencode "text=${message}" >/dev/null

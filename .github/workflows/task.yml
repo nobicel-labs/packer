@@ -3,7 +3,7 @@ name: Task Management
 on:
   workflow_dispatch:
   workflow_run:
-    workflows: ["Repository Build"]
+    workflows: ["Rebuild Repository"]
     types:
       - completed
 
@@ -22,6 +22,7 @@ jobs:
           persist-credentials: false
 
       - name: evaluate staged/pools.json, update state, and dispatch
+        id: dispatch
         env:
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
           PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,12 +67,12 @@ jobs:
           jq --arg r "$next_repo" '.repos |= map(select(. != $r))' staged/pools.json > "$tmp_pools"
           mv "$tmp_pools" staged/pools.json
 
-          # 2. Inisialisasi array jika staged/active.json belum ada atau tidak valid
+          # 2. Pastikan staged/active.json berupa array JSON
           if [ ! -s "staged/active.json" ] || ! jq -e 'type == "array"' staged/active.json >/dev/null 2>&1; then
             echo '[]' > staged/active.json
           fi
 
-          # 3. Tambahkan sesi baru ke dalam array staged/active.json
+          # 3. Tambahkan sesi baru ke array bertingkat staged/active.json
           started_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           tmp_active=$(mktemp)
           jq \
@@ -99,7 +100,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add staged/pools.json staged/active.json
-          git commit -m "chore(task): add ${next_repo} to active.json and pop from pools.json"
+          git commit -m "chore(task): move ${next_repo} to active.json and pop from pools.json"
           git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${PACKER_REPO}.git"
           git pull --rebase origin "$TARGET_BRANCH"
           git push origin "HEAD:${TARGET_BRANCH}"
