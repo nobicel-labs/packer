@@ -2,6 +2,10 @@ name: Task Management
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Rebuild Repository"]
+    types:
+      - completed
 
 permissions:
   contents: write
@@ -9,6 +13,7 @@ permissions:
 jobs:
   dispatch-task:
     runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - name: checkout packer repository
         uses: actions/checkout@v5
