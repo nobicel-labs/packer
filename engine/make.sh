@@ -6,6 +6,7 @@ ROOT_DIRS="$(cd "${WORK_DIRS}/.." && pwd)"
 REPO_FILE="${REPO_FILE:-${ROOT_DIRS}/staged/active.json}"
 
 read_stat_file() {
+	
   local field="$1"
 
   if [[ ! -f "${REPO_FILE}" ]]; then

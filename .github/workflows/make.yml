@@ -36,7 +36,7 @@ jobs:
           pacman -Syu --noconfirm
 
           # Install required toolchain, GitHub CLI, compression utilities, and kernel build dependencies
-          pacman -S --noconfirm git github-cli
+          pacman -S --noconfirm git github-cli jq
 
       - name: prepare unprivileged user
         run: |
