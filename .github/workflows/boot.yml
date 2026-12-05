@@ -108,7 +108,7 @@ jobs:
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
           PACKER_REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
-          TASK_WORKFLOW: "task_2.yml"
+          TASK_WORKFLOW: "task.yml"
         run: |
           set -euo pipefail
           echo "=== Triggering ${TASK_WORKFLOW} on ${PACKER_REPO} (ref: ${TARGET_BRANCH}) ==="

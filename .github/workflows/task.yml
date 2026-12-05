@@ -28,7 +28,7 @@ jobs:
           PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKER_REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
-          BOOT_WORKFLOW: "boot_2.yml"
+          BOOT_WORKFLOW: "boot.yml"
           MAKE_WORKFLOW: "make.yml"
         run: |
           set -euo pipefail
