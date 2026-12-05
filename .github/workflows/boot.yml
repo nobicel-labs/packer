@@ -57,13 +57,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO}.git"
+          git pull --rebase origin "$TARGET_BRANCH" || git rebase --abort || true
+
           git add staged/pools.json
 
           if git diff --staged --quiet; then
             echo "No changes in staged/pools.json; skip commit."
           else
-            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO}.git"
-            git pull --rebase origin "$TARGET_BRANCH" || true
             git commit -m "chore(scan): update staged/pools.json"
             git push origin "HEAD:${TARGET_BRANCH}"
           fi
