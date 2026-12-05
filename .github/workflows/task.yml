@@ -191,6 +191,7 @@ jobs:
         env:
           TELE_TOKEN: ${{ secrets.ROOT_TOKEN }}
           TELE_GROUP: ${{ secrets.ROOT_CHATS }}
+          ACTION_NAME: ${{ github.workflow }}
           ORG: ${{ github.repository_owner }}
           REPO_NAME: ${{ github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
@@ -204,14 +205,19 @@ jobs:
             exit 0
           fi
 
+          step_name="Unknown step"
+          if [ -s /tmp/boot_step.name ]; then
+            step_name=$(< /tmp/boot_step.name)
+          fi
+
           error_detail="Unknown error (check workflow logs)"
           if [ -s /tmp/boot_error.log ]; then
             error_detail=$(tail -c 800 /tmp/boot_error.log)
           fi
 
           run_url="${SERVER_URL}/${REPO_NAME}/actions/runs/${RUN_ID}"
-          message=$(printf "REBUILD REPOSITORY FAILED\n\nOrganization: %s\nRepository: %s\nBranch: %s\nError: %s\nRun: %s\n" \
-            "$ORG" "$REPO_NAME" "$BRANCH_NAME" "$error_detail" "$run_url")
+          message=$(printf "REBUILD REPOSITORY FAILED\n\nAction: %s\nStep: %s\nOrganization: %s\nRepository: %s\nBranch: %s\nError: %s\nRun: %s\n" \
+            "$ACTION_NAME" "$step_name" "$ORG" "$REPO_NAME" "$BRANCH_NAME" "$error_detail" "$run_url")
 
           curl -fsSL \
             --retry 3 \
