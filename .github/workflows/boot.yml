@@ -110,7 +110,7 @@ jobs:
             --data-urlencode "chat_id=${TELE_GROUP}" \
             --data-urlencode "text=${message}" >/dev/null
 
-      - name: trigger task management workflow
+      - name: trigger task workflow
         if: success()
         env:
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
@@ -119,5 +119,6 @@ jobs:
           TASK_WORKFLOW: "task.yml"
         run: |
           set -euo pipefail
+
           echo "=== Triggering ${TASK_WORKFLOW} on ${PACKER_REPO} (ref: ${TARGET_BRANCH}) ==="
           gh workflow run "$TASK_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
