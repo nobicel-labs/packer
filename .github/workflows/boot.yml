@@ -92,7 +92,7 @@ jobs:
           [ -z "$repo_list" ] && repo_list="(none)"
 
           message=$(printf "REBUILD REPOSITORY \n \n Organization: %s\n Total Packages: %s\n\n" \
-            "$USER_NAMES" "$count" )
+            "${USER_NAMES}" "$count" )
 
           curl -fsSL -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELE_GROUP}" \
