@@ -189,8 +189,9 @@ jobs:
       - name: notify telegram on failure
         if: failure()
         env:
-          TELE_TOKEN: ${{ secrets.TELE_TOKEN }}
-          TELE_GROUP: ${{ secrets.TELE_GROUP }}
+          TELE_TOKEN: ${{ secrets.ROOT_TOKEN }}
+          TELE_GROUP: ${{ secrets.ROOT_CHATS }}
+          ORG: ${{ github.repository_owner }}
           REPO_NAME: ${{ github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
           RUN_ID: ${{ github.run_id }}
@@ -199,25 +200,18 @@ jobs:
           set -euo pipefail
 
           if [ -z "${TELE_TOKEN:-}" ] || [ -z "${TELE_GROUP:-}" ]; then
-            echo "Telegram secrets not set; skipping failure notification."
+            echo "Telegram secrets not set; skipping error notification."
             exit 0
           fi
 
-          target_info="N/A"
-          if [ -f /tmp/task_state.env ]; then
-            # shellcheck disable=SC1091
-            source /tmp/task_state.env
-            target_info="${TARGET:-N/A}"
-          fi
-
-          error_detail="Unknown error (inspect workflow logs)"
-          if [ -s /tmp/task_error.log ]; then
-            error_detail=$(tail -c 800 /tmp/task_error.log)
+          error_detail="Unknown error (check workflow logs)"
+          if [ -s /tmp/boot_error.log ]; then
+            error_detail=$(tail -c 800 /tmp/boot_error.log)
           fi
 
           run_url="${SERVER_URL}/${REPO_NAME}/actions/runs/${RUN_ID}"
-          message=$(printf "TASK MANAGEMENT FAILED\n\nRepository: %s\nBranch: %s\nTarget: %s\nError: %s\nRun: %s\n" \
-            "$REPO_NAME" "$BRANCH_NAME" "$target_info" "$error_detail" "$run_url")
+          message=$(printf "REBUILD REPOSITORY FAILED\n\nOrganization: %s\nRepository: %s\nBranch: %s\nError: %s\nRun: %s\n" \
+            "$ORG" "$REPO_NAME" "$BRANCH_NAME" "$error_detail" "$run_url")
 
           curl -fsSL \
             --retry 3 \
