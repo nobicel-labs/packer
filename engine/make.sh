@@ -74,14 +74,12 @@ pack_stat='';
 
 if [[ 'main' == $packs_mode ]];then
 
-	echo $local_make;
-	
-	test_pack=$(read_repo_stat "$local_make" ".sources.name")
-	echo $test_pack;
 
-	#if [[ -n $(pacman -Si "${local_make.sources.name}" 2> /dev/null) ]]; then
-    #	pack_stat=true;
-	#fi
+	test_pack=$(jq -r '.source.name' "$local_make")
+
+	if [[ -n $(pacman -Si "${local_make.sources.name}" 2> /dev/null) ]]; then
+    	pack_stat=true;
+	fi
 fi
 
 if [[ ! -z $pack_stat ]];then
