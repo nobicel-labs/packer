@@ -1,4 +1,4 @@
-name: Rebuild Repository 
+name: Rebuild Repository
 
 on:
   workflow_dispatch:
@@ -28,7 +28,10 @@ jobs:
             sudo apt-get update && sudo apt-get install -y gh
           fi
 
-          repos=$(gh api --paginate "/orgs/${ORG}/repos?type=all" --jq '.[].name')
+          if ! repos=$(gh api --paginate "/orgs/${ORG}/repos?type=all" --jq '.[].name' 2>/dev/null); then
+            repos=$(gh api --paginate "/users/${ORG}/repos?type=all" --jq '.[].name')
+          fi
+
           pack_repo='[]'
 
           echo "=== ${ORG} Packer Scan Result ==="
@@ -69,7 +72,6 @@ jobs:
           git pull --rebase origin "$TARGET_BRANCH"
           git push origin "HEAD:${TARGET_BRANCH}"
 
-
       - name: notify telegram on repo scan
         if: success()
         env:
@@ -85,13 +87,12 @@ jobs:
           fi
 
           count=$(jq -r '.repos | length' staged/pools.json 2>/dev/null || echo 0)
-          repo_list=$(jq -r '.repos[]? // empty' staged/pools.json 2>/dev/null | sed 's/^/• /')
-          [ -z "$repo_list" ] && repo_list="(tidak ada)"
+          repo_list=$(jq -r '.repos[]? // empty' staged/pools.json 2>/dev/null | sed 's/^/- /')
+          [ -z "$repo_list" ] && repo_list="(none)"
 
-          message=$(printf "🔍 *Boot Scan Selesai*\n*Org:* \`%s\`\n*Terdaftar:* %s repo\n\n%s" \
-            "$ORG" "$count" "$repo_list")
+          message=$(printf "Rebuild ${ORG} Package Repository \nOrganization: %s\nRegistered repositories will be rebuilt.\nTotal Packages to rebuild on this iteration: %s\n\n" \
+            "$ORG" "$count" )
 
           curl -fsSL -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELE_GROUP}" \
-            --data-urlencode "text=${message}" \
-            --data-urlencode "parse_mode=Markdown" >/dev/null
+            --data-urlencode "text=${message}" >/dev/null
