@@ -6,7 +6,7 @@ ROOT_DIRS="$(cd "${WORK_DIRS}/.." && pwd)"
 REPO_FILE="${REPO_FILE:-${ROOT_DIRS}/staged/active.json}"
 
 # read current active file
-read_pool_file() {
+read_stat_file() {
 
     local field="$1"
 
@@ -23,22 +23,25 @@ read_pool_file() {
 	jq -r ".[0].${field} // empty" "${REPO_FILE}"
 }
 
-read_repo_file() {
+
+local_repo=$(read_pool_file "target")
+local_vers=$(gh release view -R $local_repo --json tagName -q .tagName 2>/dev/null || echo "false" ) 
+local_make=$(
+	gh api "repos/${local_repo}/configs/make.json" --jq '.content // empty' \
+		| tr -d '\n' \
+		| base64 -d \
+		| jq -ec .
+)
+
+read_repo_stat() {
 
 	local field="$1"
-	local file="${REPO_FILE}"
-
-	# 1. Validasi file ada dan berbentuk JSON object
-	if [[ ! -f "${file}" ]] || ! jq -e 'type == "object"' "${file}" >/dev/null 2>&1; then
-		echo "false"
-		return 1
-	fi
 
 	# 2. Ambil nilai berdasarkan path field (mendukung nested seperti .builder.script)
 	local value
 	value=$(jq -r --arg path "${field}" '
 		getpath($path | split(".")) // empty
-	' "${file}")
+	' "${local_make}")
 
 	if [[ -z "${value}" ]]; then
 		echo "false"
@@ -48,19 +51,10 @@ read_repo_file() {
 	echo "${value}"
 }
 
-
-local_repo=$(read_pool_file "target")
-local_vers=$(gh release view -R $local_repo --json tagName -q .tagName 2>/dev/null || echo "false" ) 
-local_make=$(
-	gh api "repos/${local_repo}/contents/configs/make.json" --jq '.content // empty' \
-		| tr -d '\n' \
-		| base64 -d \
-		| jq -ec .
-)
-
-build_type=$(read_repo_file )
-
 echo $local_repo;
 echo $local_vers;
 echo $local_make;
+
+build_type=$(read_repo_stat "name")
+
 
