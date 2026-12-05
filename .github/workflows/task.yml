@@ -1,4 +1,4 @@
-name: Task Managers
+name: Task Management
 
 on:
   workflow_dispatch:

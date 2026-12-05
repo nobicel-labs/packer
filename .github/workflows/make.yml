@@ -1,4 +1,4 @@
-name: Package Builder
+name: Package Compilers
 
 on:
   workflow_dispatch:
