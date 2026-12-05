@@ -2,12 +2,28 @@
 set -euo pipefail
 
 MAKE_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=auxilery/core.sh
+# shellcheck source=engine/core.sh
 source "${MAKE_SCRIPT_DIR}/core.sh"
 
 step_meta() {
-  set_step "Read metadata"
-  require_bins jq curl gh
+  set_step "Read active state & config"
+  require_bins jq curl gh base64
+
+  local active_org active_repo active_target
+  active_org=$(read_active_entry "org")
+  active_repo=$(read_active_entry "repo")
+  active_target=$(read_active_entry "target")
+
+  if [[ -z "$active_target" && -n "$active_org" && -n "$active_repo" ]]; then
+    active_target="${active_org}/${active_repo}"
+  fi
+
+  [[ -n "$active_org" && -n "$active_repo" && -n "$active_target" ]] || {
+    echo "Invalid active target in ${ACTIVE_FILE}" >&2
+    return 1
+  }
+
+  fetch_remote_config "$active_org" "$active_repo" "$active_target"
   validate_meta
 
   local kind src_mode src_type pub_enabled pub_dest
@@ -17,10 +33,13 @@ step_meta() {
   pub_enabled=$(meta_get '.publish.enabled')
   pub_dest=$(meta_get '.publish.destination')
 
-  echo "Metadata valid: name=$(meta_get '.name') kind=${kind} mode=${src_mode} type=${src_type}"
+  echo "Active target=${active_target} | kind=${kind} | mode=${src_mode} | type=${src_type}"
 
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     {
+      echo "org=${active_org}"
+      echo "repo=${active_repo}"
+      echo "target=${active_target}"
       echo "kind=${kind}"
       echo "src_mode=${src_mode}"
       echo "src_type=${src_type}"
@@ -32,7 +51,10 @@ step_meta() {
 
 step_version() {
   set_step "Compare repo release vs upstream version"
-  local mode type name repo repo_ver up_ver should_build="false"
+  local active_target mode type name repo repo_ver up_ver should_build="false"
+
+  active_target=$(read_active_entry "target")
+  [[ -n "$active_target" ]] && export TARGET_REPO="$active_target"
 
   mode=$(meta_get '.source.mode')
   type=$(meta_get '.source.type')
@@ -46,7 +68,7 @@ step_version() {
     should_build="true"
   fi
 
-  echo "repo_ver=${repo_ver:-none} up_ver=${up_ver:-unknown} should_build=${should_build}"
+  echo "target=${active_target} repo_ver=${repo_ver:-none} up_ver=${up_ver:-unknown} should_build=${should_build}"
 
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     echo "should_build=${should_build}" >> "${GITHUB_OUTPUT}"
@@ -55,30 +77,33 @@ step_version() {
 
 step_make() {
   set_step "Run make pipeline"
-  local mode type name repo
+  local target mode type name repo
+  target=$(read_active_entry "target")
   mode=$(meta_get '.source.mode')
   type=$(meta_get '.source.type')
   name=$(meta_get '.source.name')
   repo=$(meta_get '.source.repo')
 
-  echo "[MAKE] name=${name} mode=${mode} type=${type} repo=${repo} work=${WORK_DIR} out=${OUT_DIR}"
+  echo "[MAKE] target=${target} name=${name} mode=${mode} type=${type} repo=${repo} work=${WORK_DIR} out=${OUT_DIR}"
 }
 
 step_pack() {
   set_step "Run pack pipeline"
-  local mode type name repo file
+  local target mode type name repo file
+  target=$(read_active_entry "target")
   mode=$(meta_get '.source.mode')
   type=$(meta_get '.source.type')
   name=$(meta_get '.source.name')
   repo=$(meta_get '.source.repo')
   file=$(meta_get '.source.file')
 
-  echo "[PACK] name=${name} mode=${mode} type=${type} repo=${repo} file=${file} out=${OUT_DIR}"
+  echo "[PACK] target=${target} name=${name} mode=${mode} type=${type} repo=${repo} file=${file} out=${OUT_DIR}"
 }
 
 step_sync() {
   set_step "Run sync pipeline"
-  local mode type name repo file sign
+  local target mode type name repo file sign
+  target=$(read_active_entry "target")
   mode=$(meta_get '.source.mode')
   type=$(meta_get '.source.type')
   name=$(meta_get '.source.name')
@@ -86,19 +111,20 @@ step_sync() {
   file=$(meta_get '.source.file')
   sign=$(meta_get '.source.sign')
 
-  echo "[SYNC] name=${name} mode=${mode} type=${type} repo=${repo} file=${file} sign=${sign} out=${OUT_DIR}"
+  echo "[SYNC] target=${target} name=${name} mode=${mode} type=${type} repo=${repo} file=${file} sign=${sign} out=${OUT_DIR}"
 }
 
 step_appimage() {
   set_step "Run appimage pipeline"
-  local mode type name repo file
+  local target mode type name repo file
+  target=$(read_active_entry "target")
   mode=$(meta_get '.source.mode')
   type=$(meta_get '.source.type')
   name=$(meta_get '.source.name')
   repo=$(meta_get '.source.repo')
   file=$(meta_get '.source.file')
 
-  echo "[APPIMAGE] name=${name} mode=${mode} type=${type} repo=${repo} file=${file} out=${OUT_DIR}"
+  echo "[APPIMAGE] target=${target} name=${name} mode=${mode} type=${type} repo=${repo} file=${file} out=${OUT_DIR}"
 }
 
 step_run() {
@@ -119,7 +145,10 @@ step_run() {
 
 step_publish() {
   set_step "Publish release"
-  local enabled dest
+  local active_target enabled dest
+  active_target=$(read_active_entry "target")
+  [[ -n "$active_target" ]] && export TARGET_REPO="$active_target"
+
   enabled=$(meta_get '.publish.enabled')
   dest=$(meta_get '.publish.destination')
   publish_artifact "${enabled:-false}" "${dest:-github-release}"
