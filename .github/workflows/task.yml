@@ -28,7 +28,7 @@ jobs:
           PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKER_REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
-          BOOT_WORKFLOW: "boot.yml"
+          BOOT_WORKFLOW: "boot_2.yml"
           MAKE_WORKFLOW: "make.yml"
         run: |
           set -euo pipefail
@@ -41,7 +41,7 @@ jobs:
 
           if [ ! -f "staged/pools.json" ]; then
             echo "staged/pools.json not found — triggering ${BOOT_WORKFLOW} to scan..."
-            gh workflow run "$BOOT_WORKFLOW" -R "$PACKER_REPO"
+            gh workflow run "$BOOT_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
             exit 0
           fi
 
@@ -53,7 +53,7 @@ jobs:
 
           if [ -z "$org" ] || [ "$count" -eq 0 ]; then
             echo "Pool is empty (count=${count}) — re-activating ${BOOT_WORKFLOW} (scan)..."
-            gh workflow run "$BOOT_WORKFLOW" -R "$PACKER_REPO"
+            gh workflow run "$BOOT_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
             exit 0
           fi
 
