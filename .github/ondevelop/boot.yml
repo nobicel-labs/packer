@@ -1,0 +1,185 @@
+name: Task Initiator
+
+on:
+  workflow_dispatch:
+    inputs:
+      org_name:
+        description: "Input Organization Name"
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      org_name:
+        required: false
+        type: string
+    secrets:
+      PACK_TOKEN:
+        required: true
+
+jobs:
+  scan-repos:
+    runs-on: ubuntu-latest
+    outputs:
+      org: ${{ steps.scan.outputs.org }}
+      repos: ${{ steps.scan.outputs.repos }}
+    steps:
+      - name: register packer repository
+        uses: actions/checkout@v5
+
+      - name: check across organization repos
+        id: scan
+        env:
+          ORG: ${{ inputs.org_name || github.repository_owner }}
+          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          # install gh
+          if ! command -v gh >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y gh
+          fi
+
+          repos=$(gh api --paginate "/orgs/${ORG}/repos?type=all" --jq '.[].name')
+          pack_repo='[]'
+
+          echo "=== ${ORG} Packer Scan Result ==="
+          for repo in $repos; do
+            if gh api "/repos/${ORG}/${repo}/contents/configs/make.json" --silent >/dev/null 2>&1; then
+              echo "[FOUND] ${ORG}/${repo}/builder/meta.json"
+              pack_repo=$(jq --arg r "$repo" '. + [$r]' <<< "$pack_repo")
+            else
+              echo "[NOT FOUND] ${ORG}/${repo}"
+            fi
+          done
+
+          mkdir -p data
+
+          jq --arg org "$ORG" --argjson repos "$pack_repo" \
+            '{org: $org, repos: $repos}' <<< '{}' > data/pack-repos.json
+          cat data/pack-repos.json
+
+          {
+            echo "org=${ORG}"
+            echo "repos=$(jq -c '.repos' data/pack-repos.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: upload scan result artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: pack-repos
+          path: data/pack-repos.json
+          retention-days: 14
+
+  run-packers:
+    needs: scan-repos
+    if: ${{ needs.scan-repos.outputs.repos != '[]' }}
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: checkout packer repository
+        uses: actions/checkout@v5
+
+
+      - name: reclaim runner disk space
+        run: |
+          set -euo pipefail
+
+          # remove pre-installed SDKs and toolchains to ensure sufficient workspace for compilation
+          rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android || true
+
+
+      - name: update and install dependencies
+        run: |
+          set -euo pipefail
+
+          # synchronize package databases and upgrade base system
+          pacman -Syu --noconfirm
+
+          # install required toolchain
+          pacman -Syu --noconfirm base-devel git jq github-cli sudo
+
+
+      - name: prepare user builder
+        run: |
+          set -euo pipefail
+
+          if ! id -u builder >/dev/null 2>&1; then
+            useradd -m -G wheel builder
+          fi
+
+          echo "builder ALL=(ALL) NOPASSWD: /usr/bin/pacman" > /etc/sudoers.d/builder
+          chmod 0440 /etc/sudoers.d/builder
+
+          mkdir -p /tmp/scan /tmp/build
+          chown -R builder:builder /tmp/scan /tmp/build
+
+
+      - name: download scan artifact
+        uses: actions/download-artifact@v5
+        with:
+          name: pack-repos
+          path: /tmp/scan
+
+
+      - name: start build packages  
+        env:
+          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          org=$(jq -r '.org' /tmp/scan/pack-repos.json)
+          repos=$(jq -r '.repos[]' /tmp/scan/pack-repos.json)
+
+          for repo in $repos; do
+
+            echo "=== Processing ${org}/${repo} ==="
+
+            # prepare working directory
+            work_dir="/tmp/build/${org}/${repo}"
+            rm -rf "$work_dir"
+            mkdir -p "$work_dir"
+
+            # clone repo
+            gh repo clone "${org}/${repo}" "$work_dir" -- --depth=1
+
+            meta_file="${work_dir}/configs/make.json"
+            make_file="${work_dir}/builder/make.*"
+
+            # validate metadata
+            if [ ! -f "$meta_file" ]; then
+              echo "Warning: ${meta_file} not found, skip package." >&2
+              continue
+            fi
+
+            # validate builder
+            if [ ! -f "$make_file" ]; then
+              echo "Warning: ${make_file} not found, skip package." >&2
+              continue
+            fi
+
+            packer_cfg=$(cat "$meta_file")
+            pkg_name=$(jq -r '.name // empty' <<< "$packer_cfg")
+            pkg_version=$(jq -r '.version // empty' <<< "$packer_cfg")
+            build_script=$(jq -r '.build.script // empty' <<< "$packer_cfg")
+            publish_enabled=$(jq -r '.publish.enabled // false' <<< "$packer_cfg")
+
+            # export agar bisa langsung diakses oleh builder/maker/load.sh
+            export ORG="$org"
+            export REPO="$repo"
+            export WORK_DIR="$work_dir"
+            export PKG_NAME="$pkg_name"
+            export PACKER_CFG="$packer_cfg"
+            export PKG_VERSION="$pkg_version"
+            export BUILD_SCRIPT="$build_script"
+            export PUBLISH_ENABLED="$publish_enabled"
+
+            # Running on subshell for clean build
+            (
+              cd "$work_dir"
+              # shellcheck disable=SC1091
+              source builder/maker/load.sh
+            )
+
+          done
+      
