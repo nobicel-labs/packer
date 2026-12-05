@@ -119,7 +119,7 @@ jobs:
           GH_TOKEN: ${{ secrets.PACK_TOKEN }}
           PACKER_REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
-          TASK_WORKFLOW: "task1.yml"
+          TASK_WORKFLOW: "task.yml"
         run: |
           set -euo pipefail
           trap 'echo "Step [trigger task management workflow] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
