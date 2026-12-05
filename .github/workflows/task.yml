@@ -16,20 +16,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: evaluate staged/pools.json, update state, and dispatch
-        id: dispatch
-        env:
-          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
-          PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PACKER_REPO: ${{ github.repository }}
-          TARGET_BRANCH: ${{ github.ref_name }}
-          MAKE_WORKFLOW: "make.yml"
+      - name: ensure gh cli is installed
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'echo "Step [ensure gh cli is installed] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/task_error.log' ERR
 
           if ! command -v gh >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y gh
           fi
+
+      - name: sync target branch with origin
+        env:
+          PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKER_REPO: ${{ github.repository }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "Step [sync target branch with origin] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/task_error.log' ERR
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -38,10 +41,17 @@ jobs:
           git fetch origin "$TARGET_BRANCH"
           git checkout -B "$TARGET_BRANCH" "origin/${TARGET_BRANCH}"
 
+      - name: read next repository from pools.json
+        id: read_pool
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "Step [read next repository from pools.json] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/task_error.log' ERR
+
           mkdir -p staged
 
           if [ ! -f "staged/pools.json" ]; then
             echo "staged/pools.json not found — skipping."
+            echo "has_task=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -53,22 +63,43 @@ jobs:
 
           if [ -z "$org" ] || [ "$count" -eq 0 ]; then
             echo "Pool is empty (count=${count}) — nothing to dispatch."
+            echo "has_task=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           next_repo=$(jq -r '.repos[0]' staged/pools.json)
           target="${org}/${next_repo}"
+          started_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
           echo "=== [TASK] Executing ${next_repo} (remaining before pop: ${count}) ==="
-          echo "=== [TASK] Activating ${MAKE_WORKFLOW} in ${PACKER_REPO} (ref: ${TARGET_BRANCH}) for ${target} ==="
 
-          if ! gh workflow run "$MAKE_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH" \
-            -f repo="$next_repo" \
-            -f target="$target" 2>/dev/null; then
-            gh workflow run "$MAKE_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
-          fi
+          {
+            printf 'ORG=%q\n' "$org"
+            printf 'NEXT_REPO=%q\n' "$next_repo"
+            printf 'TARGET=%q\n' "$target"
+            printf 'STARTED_AT=%q\n' "$started_at"
+          } > /tmp/task_state.env
 
-          started_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          echo "has_task=true" >> "$GITHUB_OUTPUT"
+
+      - name: update staged state and push
+        if: steps.read_pool.outputs.has_task == 'true'
+        env:
+          PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKER_REPO: ${{ github.repository }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+          MAKE_WORKFLOW: "make.yml"
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "Step [update staged state and push] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/task_error.log' ERR
+
+          # shellcheck disable=SC1091
+          source /tmp/task_state.env
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${PACKER_REPO}.git"
+
           max_retries=5
           attempt=1
 
@@ -84,7 +115,7 @@ jobs:
             fi
 
             tmp_pools=$(mktemp)
-            jq --arg r "$next_repo" '.repos |= map(select(. != $r))' staged/pools.json > "$tmp_pools"
+            jq --arg r "$NEXT_REPO" '.repos |= map(select(. != $r))' staged/pools.json > "$tmp_pools"
             mv "$tmp_pools" staged/pools.json
 
             if [ ! -s "staged/active.json" ] || ! jq -e 'type == "array"' staged/active.json >/dev/null 2>&1; then
@@ -93,11 +124,11 @@ jobs:
 
             tmp_active=$(mktemp)
             jq \
-              --arg org "$org" \
-              --arg repo "$next_repo" \
-              --arg target "$target" \
+              --arg org "$ORG" \
+              --arg repo "$NEXT_REPO" \
+              --arg target "$TARGET" \
               --arg workflow "$MAKE_WORKFLOW" \
-              --arg started_at "$started_at" \
+              --arg started_at "$STARTED_AT" \
               'map(select(.repo != $repo)) + [{
                 org: $org,
                 repo: $repo,
@@ -119,10 +150,10 @@ jobs:
               exit 0
             fi
 
-            git commit -m "chore(task): move ${next_repo} to active.json and pop from pools.json"
+            git commit -m "chore(task): move ${NEXT_REPO} to active.json and pop from pools.json"
 
             if git push origin "HEAD:${TARGET_BRANCH}"; then
-              echo "Successfully pushed state for ${next_repo} on attempt ${attempt}."
+              echo "Successfully pushed state for ${NEXT_REPO} on attempt ${attempt}."
               exit 0
             fi
 
@@ -133,3 +164,66 @@ jobs:
 
           echo "Failed to push state after ${max_retries} attempts."
           exit 1
+
+      - name: trigger make workflow
+        if: steps.read_pool.outputs.has_task == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
+          PACKER_REPO: ${{ github.repository }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+          MAKE_WORKFLOW: "make.yml"
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "Step [trigger make workflow] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/task_error.log' ERR
+
+          # shellcheck disable=SC1091
+          source /tmp/task_state.env
+
+          echo "=== [TASK] Activating ${MAKE_WORKFLOW} in ${PACKER_REPO} (ref: ${TARGET_BRANCH}) for ${TARGET} ==="
+          if ! gh workflow run "$MAKE_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH" \
+            -f repo="$NEXT_REPO" \
+            -f target="$TARGET" 2>/dev/null; then
+            gh workflow run "$MAKE_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
+          fi
+
+      - name: notify telegram on failure
+        if: failure()
+        env:
+          TELE_TOKEN: ${{ secrets.TELE_TOKEN }}
+          TELE_GROUP: ${{ secrets.TELE_GROUP }}
+          REPO_NAME: ${{ github.repository }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${TELE_TOKEN:-}" ] || [ -z "${TELE_GROUP:-}" ]; then
+            echo "Telegram secrets not set; skipping failure notification."
+            exit 0
+          fi
+
+          target_info="N/A"
+          if [ -f /tmp/task_state.env ]; then
+            # shellcheck disable=SC1091
+            source /tmp/task_state.env
+            target_info="${TARGET:-N/A}"
+          fi
+
+          error_detail="Unknown error (inspect workflow logs)"
+          if [ -s /tmp/task_error.log ]; then
+            error_detail=$(tail -c 800 /tmp/task_error.log)
+          fi
+
+          run_url="${SERVER_URL}/${REPO_NAME}/actions/runs/${RUN_ID}"
+          message=$(printf "TASK MANAGEMENT FAILED\n\nRepository: %s\nBranch: %s\nTarget: %s\nError: %s\nRun: %s\n" \
+            "$REPO_NAME" "$BRANCH_NAME" "$target_info" "$error_detail" "$run_url")
+
+          curl -fsSL \
+            --retry 3 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            --max-time 15 \
+            -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELE_GROUP}" \
+            --data-urlencode "text=${message}" >/dev/null
