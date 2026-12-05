@@ -77,7 +77,7 @@ if [[ 'main' == $packs_mode ]];then
 
 	test_pack=$(jq -r '.source.name' "$local_make")
 
-	if [[ -n $(pacman -Si "${local_make.sources.name}" 2> /dev/null) ]]; then
+	if [[ -n $(pacman -Si "${test_pack}" 2> /dev/null) ]]; then
     	pack_stat=true;
 	fi
 fi
