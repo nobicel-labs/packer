@@ -8,10 +8,7 @@ WORK_DIR="${ROOT_DIR}/.work"
 ACTIVE_FILE="${ACTIVE_FILE:-${ROOT_DIR}/staged/active.json}"
 
 
-jq '.' $ACTIVE_FILE
 
-
-return
 FETCHED_META="${WORK_DIR}/active-config.json"
 META_FILE="${META_FILE:-${FETCHED_META}}"
 
