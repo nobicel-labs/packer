@@ -33,6 +33,11 @@ local_make=$(
 		| jq -ec .
 )
 
+echo $local_repo;
+echo $local_vers;
+echo $local_make;
+
+
 read_repo_stat() {
 
 	local field="$1"
@@ -51,10 +56,9 @@ read_repo_stat() {
 	echo "${value}"
 }
 
-echo $local_repo;
-echo $local_vers;
-echo $local_make;
+
 
 build_type=$(read_repo_stat "name")
+echo $build_type;
 
 
