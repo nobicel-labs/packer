@@ -1,0 +1,57 @@
+name: Package Compilers
+
+on:
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Force build even if release version matches upstream"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  pool-repos:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Check metadata and version
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REPO: ${{ github.repository }}
+          FORCE_BUILD: ${{ inputs.force_build }}
+        run: |
+          bash auxilery/make.sh meta
+          bash auxilery/make.sh version
+
+      - name: Run pipeline
+        if: steps.check.outputs.should_build == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash auxilery/make.sh run
+
+      - name: Publish release
+        if: steps.check.outputs.should_build == 'true' && steps.check.outputs.publish_enabled == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REPO: ${{ github.repository }}
+        run: bash auxilery/make.sh publish
+
+      - name: Notify Telegram on failure
+        if: failure()
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: bash auxilery/make.sh notify-error

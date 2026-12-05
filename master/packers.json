@@ -1,36 +1,31 @@
 {
-    "name": "linux-radova",
-    "repo": "1.0.0",
-    "description": "Linux Kernel With Radova Flavors",
-    "targets": [
-        {
-            "os": "linux",
-            "arch": "x86_64",
-            "format": "tar.zst"
-        },
-        {
-            "os": "linux",
-            "arch": "aarch64",
-            "format": "tar.zst"
-        }
-    ],
-    "builder": {
-        "script": "source/maker/load.sh",
-        "artifacts": [
-            "dist/*.tar.zst"
-        ]
+    "name": "app-name",
+    "desc": "app description",
+    "kind": "make, pack, sync, appimage",
+    "source": {
+        "mode": "main, aur, aur-bin, source, appimage",
+        "name": "0ad",
+        "type": "extra",
+        "repo": "https://gitlab.archlinux.org/archlinux/packaging/packages/0ad",
+        "file": "",
+        "sign": ""
     },
     "publish": {
+        "group": "core, extra",
+        "distro": "name",
         "enabled": true,
-        "destination": "github-release"
+        "hosting": "self"
+    },
+    "patched": {
+        "config/example-1.conf": "/usr/share/example/conf-1.conf",
+        "config/example-2.conf": "/usr/share/example/conf-2.conf"
     },
     "configs": {
-        "config/hyprland.lua": "/usr/share/hypr/hyprland.lua",
-        "usr/lib/systemd/user/hyprland.service": "usr/lib/systemd/user/hyprland.service"
+        "config/example-1.conf": "/usr/share/example/conf-1.conf",
+        "config/example-2.conf": "/usr/share/example/conf-2.conf"
     },
     "assets": {
-        "assets/wall-0.png": "/usr/share/hypr/wall-0.png",
-        "assets/wall-1.png": "/usr/share/hypr/wall-1.png",
-        "assets/wall-2.png": "/usr/share/hypr/wall-2.png"
+        "assets/example-1.png": "/usr/share/background/example-1.png",
+        "assets/example-2.png": "/usr/share/background/example-2.png"
     }
 }

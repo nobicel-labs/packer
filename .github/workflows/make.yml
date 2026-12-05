@@ -2,6 +2,11 @@ name: Package Compilers
 
 on:
   workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Force build even if release version matches upstream"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -9,8 +14,21 @@ permissions:
 jobs:
   pool-repos:
     runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
     steps:
-      - name: checkout repository
+      - name: Checkout repository
         uses: actions/checkout@v5
         with:
           persist-credentials: false
+
+      - name: Check metadata and version
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REPO: ${{ github.repository }}
+          FORCE_BUILD: ${{ inputs.force_build }}
+        run: |
+          bash auxilery/make.sh meta
+          bash auxilery/make.sh version
