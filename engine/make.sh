@@ -57,5 +57,7 @@ printf 'Repo: %s\n' "$local_repo"
 printf 'Vers: %s\n' "$local_vers"
 printf 'Make JSON: %s\n' "$local_make"
 
-build_type=$(read_repo_stat "$local_make" "name")
-printf 'Build Type: %s\n' "$build_type"
+packs_name=$(read_repo_stat "$local_make" "name")
+packs_kind=$(read_repo_stat "$local_make" "kind")
+packs_mode=$(read_repo_stat "$local_make" "mode")
+printf 'Build Type: %s\n' "$packs_mode"
