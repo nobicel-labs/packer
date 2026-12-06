@@ -78,7 +78,6 @@ packs_link=$(read_repo_stat "$local_make" "link")
 echo $packs_link
 
 
-
 # check sources
 if [[ 'main' == $packs_mode ]];then
 
@@ -88,8 +87,7 @@ if [[ 'main' == $packs_mode ]];then
 		exit 0;
 	fi
 
-	mkdir -p ./work
-	pacman -Swdd --noconfirm --cachedir ./work ${packs_name}
+	pacman -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}
 fi
 
 
@@ -97,8 +95,6 @@ if [[ 'aur' == $packs_mode ]]||[[ 'aur-bin' == $packs_mode ]];then
 
 	echo "prep step 7.1"
 	su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
-
-	echo "prep step 7.2"
 	rm -rf /home/builder/yay-bin
 
 	echo "prep step 7.3"
@@ -106,18 +102,29 @@ if [[ 'aur' == $packs_mode ]]||[[ 'aur-bin' == $packs_mode ]];then
 		return 0
 	fi
 
-	echo "prep step 7.4"
-	mkdir -p ./work
-
-	echo "prep step 7.5"
-	su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git ./work/"
-
-	echo "prep step 7.8"
-	if [[ 'aur' == $packs_mode ]];then
-		packs_kind="make"
+	if [[ ! -z $pack_link ]]&&[[ "aur-bin" == $packs_kind ]];then
+		echo "prep step 7.5"
+		su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git"
 	fi
 
-	echo "prep step 7.9"
-	ls ./work	
+	if [[ ! -z $pack_link ]]&&[[ "make" == $packs_kind ]]&&[[ "aur" == $packs_kind ]];then
+		echo "prep step 7.5"
+		su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git"
+	fi
+
+	if [[ -z $pack_link ]]&&[[ "make" != $packs_kind ]]&&[[ "aur" == $packs_kind ]];then
+		echo "prep step 7.5"
+		su - builder -c "yay -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}"
+	fi
+
+	echo "prep step 7.6"
+	ls -la /home/builder/${packs_name}
 fi
+
+if [[ -z $( ls -la /home/builder/${packs_name} ) ]];then
+	echo "error: package not found"
+	exit 0
+fi
+
+ls -la /home/builder/${packs_name}
 
