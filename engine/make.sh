@@ -91,7 +91,7 @@ if [[ 'main' == $packs_mode ]];then
 fi
 
 
-if [[ 'aur' == $packs_mode ]]||[[ 'aur-bin' == $packs_mode ]];then
+if [[ 'aur' == $packs_mode ]];then
 
 	echo "prep step 7.1"
 	su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
@@ -102,27 +102,8 @@ if [[ 'aur' == $packs_mode ]]||[[ 'aur-bin' == $packs_mode ]];then
 		return 0
 	fi
 
-	if [[ "aur" != $packs_mode ]];then
-		echo "prep step 7.4"
-		su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git"
-	fi
-
-	if [[ "make" == $packs_kind ]]&&[[ "aur" == $packs_mode ]];then
-		echo "prep step 7.4"
-		su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git"
-	fi
-
-	if [[ "pack" == $packs_kind ]]&&[[ "aur" == $packs_mode ]];then
-		echo "prep step 7.4"
-		su - builder -c "yay -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}"
-	fi
-
-	if [[ "sync" == $packs_kind ]]&&[[ "aur" == $packs_mode ]];then
-		echo "prep step 7.4"
-		su - builder -c "yay -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}"
-	else
-		rm -fr /home/builder/*
-	fi
+	echo "prep step 7.4"
+	su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git"
 fi
 
 echo "prep step 7.5"
@@ -133,4 +114,3 @@ fi
 
 echo "prep step 7.6"
 ls -la /home/builder/${packs_name}
-
