@@ -1,16 +1,13 @@
 {
-    "name": "app-name",
+    "name": "float-lyrics",
+    "kind": "aur, core, source, appimage",
+    "mode": "make, pack, sync",
     "desc": "app description",
-    "kind": "make, pack, sync, appimage",
-    "mode": "core, aur, source, appimage",
-    "source": {
-        "name": "0ad",
-        "type": "extra",
-        "link": "https://gitlab.archlinux.org/archlinux/packaging/packages/0ad"
-    },
+    "repo": "jasonnn404/FloatLyrics",
     "publish": {
-        "group": "core, extra",
-        "distro": "name",
+        "group": "extra",
+        "rename": "gogol",
+        "distro": "radova",
         "enabled": true,
         "hosting": "self"
     },

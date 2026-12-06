@@ -77,30 +77,40 @@ echo "prep step 6"
 packs_repo=$(read_repo_stat "$local_make" "repo")
 echo $packs_repo
 
+# end step when condition doest meet.
+skip_step=false;
+eror_step=false;
+
 
 # check local package version 
 pack_vers="";
 if gh release list -R rozard-labs/posture --limit 1 2>/dev/null | grep -q .; then
-    echo 'release version found'
+    echo "[INFO] Target directory does not have release yet."
 fi
 
-# check sources
-if [[ 'core' == $packs_mode ]];then
+if [[ ! -z $pack_vers ]];then
 
-	echo "prep step 7.1"
-	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
-    	echo "package not found";
-		exit ;
+	if [[ 'aur' == $packs_mode ]];then
+
 	fi
 
-	pacman -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}
+	if [[ 'core' == $packs_mode ]];then
 
-	echo "prep step 7.2"
-	ls -la /home/builder/$packs_name
+	fi
+
+	if [[ 'source' == $packs_mode ]];then
+
+	fi
+
+	if [[ 'appimage' == $packs_mode ]];then
+
+	fi
 fi
 
 
-if [[ 'aur' == $packs_mode ]];then
+# check sources
+packs_dirs="";
+if [[ 'aur' == $packs_kind ]];then
 
 	echo "prep step 7.1"
 	su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
@@ -108,7 +118,7 @@ if [[ 'aur' == $packs_mode ]];then
 
 	echo "prep step 7.3"
 	if [[ -z $(yay -Si --aur "$packs_name" 2>/dev/null) ]]; then
-		echo "error: package not found on remote resources"
+		echo "error: package not found on remote resources" >&2
 		exit 1
 	fi
 
@@ -117,40 +127,117 @@ if [[ 'aur' == $packs_mode ]];then
 
 	echo "prep step 7.5"
 	if [[ ! -d /home/builder/$packs_name ]];then
-		echo "error: package not found at local storage"
+		echo "error: package not found at local storage" >&2
 		exit 1
 	fi
 
 	echo "prep step 7.6"
 	ls -la /home/builder/$packs_name
+	packs_dirs="/home/builder/$packs_name"
+fi
+
+
+if [[ 'core' == $packs_kind ]];then
+
+	echo "prep step 7.1"
+	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
+    	echo "package not found" >&2
+		exit ;
+	fi
+
+	pacman -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}
+
+	echo "prep step 7.2"
+	ls -la /home/builder/$packs_name
+	packs_dirs="/home/builder/$packs_name"
+
+	if [[ "pack" -eq   ]]
+	packs_mode="pack";
+fi
+
+
+if [[ 'source' == $packs_kind ]];then
+
+	if gh repo view "$packs_repo" >/dev/null 2>&1; then
+
+		packs_dirs="/home/builder/$packs_name"
+
+
+		# clone repository and retrive souce code 
+		echo "prep step 7.1"
+
+		if [[ "make" -eq $pack_mode  ]];then
+   			gh repo clone "$packs_repo" "$packs_dirs"
+			packs_mode="compile";
+		fi
+
+		# validate source directory is exist 
+		echo "prep step 7.3"
+
+		if [[ -d $( ls "$packs_dirs" ) ]];then
+			echo "[ERROR] Failed build, target directory not found" >&2
+			exit 1
+		fi
+	fi
 fi
 
 
 if [[ 'appimage' == $packs_kind ]];then
 
-	echo "prep appimage"
-	echo "prep step 7.1"
-
 	if gh repo view "$packs_repo" >/dev/null 2>&1; then
 
-		echo "prep step 7.2"
-		mkdir -p "/home/builder/$packs_name"
+		packs_dirs="/home/builder/$packs_name"
 
-		if gh release download --repo "$packs_repo" --pattern "*.AppImage" --dir "/home/builder/$packs_name"; then
-			ls -lh "/home/builder/$packs_name"/*.AppImage
+
+		# create target build
+		echo "prep step 7.1"
+		mkdir -p "$packs_dirs"
+
+
+		# check release before download
+		echo "prep step 7.2"
+
+		if gh release download --repo "$packs_repo" --pattern "*.AppImage" --dir "$packs_dirs"; then
+
+			$files=( "$packs_dirs"/*.AppImage )
+
+			# hapus file kedua dan seterusnya jika jumlahnya lebih dari 1
+			echo "prep step 7.2"
+
+			if [ "${#files[@]}" -gt 1 ]; then
+				rm -f "${files[@]:1}"
+			fi
+
+			# validate source directory is exist 
+			echo "prep step 7.3"
+
+			if [[ -f $files ]];then
+				echo "[ERROR] Failed build, file appimage not found" >&2
+				exit 1
+			fi
+
 			packs_mode="pack";
 		fi
 	fi
 fi
 
 
-if [[ 'source' == $packs_mode ]];then
+if [[ -z $packs_dirs ]];then
+	echo "[ERROR] Build package directory not found or empty" >&2
+	exit 1;
+fi
 
-	echo "prep step 7.1"
-	if gh repo view "$packs_repo" >/dev/null 2>&1; then
 
-		echo "prep step 7.2"
-   		gh repo clone "$packs_repo" "/home/builder/$packs_name"
-		ls "/home/builder/$packs_name"
-	fi
+# build sources
+
+if [[ 'make' == $packs_mode ]];then
+
+fi
+
+if [[ 'pack' == $packs_mode ]];then
+
+fi
+
+if [[ 'sync' == $packs_mode ]];then
+
 fi
