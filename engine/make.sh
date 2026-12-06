@@ -102,23 +102,20 @@ if [[ 'aur' == $packs_mode ]]||[[ 'aur-bin' == $packs_mode ]];then
 		return 0
 	fi
 
-	if [[ ! -z $pack_link ]]&&[[ "aur-bin" == $packs_kind ]];then
+	if [[ "aur" != $packs_mode ]];then
 		echo "prep step 7.5"
 		su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git"
 	fi
 
-	if [[ ! -z $pack_link ]]&&[[ "make" == $packs_kind ]]&&[[ "aur" == $packs_kind ]];then
+	if [[ "make" == $packs_kind ]]&&[[ "aur" == $packs_mode ]];then
 		echo "prep step 7.5"
 		su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git"
 	fi
 
-	if [[ -z $pack_link ]]&&[[ "make" != $packs_kind ]]&&[[ "aur" == $packs_kind ]];then
+	if [[ "pack" == $packs_kind ]]&&[[ "aur" == $packs_mode ]];then
 		echo "prep step 7.5"
 		su - builder -c "yay -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}"
 	fi
-
-	echo "prep step 7.6"
-	ls -la /home/builder/${packs_name}
 fi
 
 if [[ -z $( ls -la /home/builder/${packs_name} ) ]];then
