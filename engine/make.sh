@@ -117,7 +117,7 @@ fi
 # check sources
 echo "prep step 9"
 packs_dirs="";
-if [[ 'aur' == $packs_kind ]];then
+if [[ 'aur' -eq $packs_kind ]];then
 
 	echo "prep step 9.1"
 	su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
@@ -144,7 +144,7 @@ if [[ 'aur' == $packs_kind ]];then
 fi
 
 
-if [[ 'core' == $packs_kind ]];then
+if [[ 'core' -eq $packs_kind ]];then
 
 	echo "prep step 9.1"
 	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
@@ -163,7 +163,7 @@ if [[ 'core' == $packs_kind ]];then
 fi
 
 
-if [[ 'source' == $packs_kind ]];then
+if [[ 'source' -eq $packs_kind ]];then
 
 	if gh repo view "$packs_repo" >/dev/null 2>&1; then
 
@@ -189,7 +189,7 @@ if [[ 'source' == $packs_kind ]];then
 fi
 
 
-if [[ 'appimage' == $packs_kind ]];then
+if [[ 'appimage' -eq $packs_kind ]];then
 
 	if gh repo view "$packs_repo" >/dev/null 2>&1; then
 
