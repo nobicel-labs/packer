@@ -122,15 +122,15 @@ fi
 if [[ 'source' == $packs_mode ]];then
 
 	echo "prep step 7.1"
-	if [[ -z $pack_link ]];then
+	if [[ -z $packs_link ]];then
 		echo "error: link is empty";
 		exit 0;
 	fi
 
 	echo "prep step 7.2"
 
-	if git ls-remote -q "$pack_link" >/dev/null 2>&1; then
-		git clone "$pack_link" "/home/builder/$pack_name"
+	if git ls-remote -q "$packs_link" >/dev/null 2>&1; then
+		git clone "$packs_link" "/home/builder/$pack_name"
 		ls "/home/builder/$pack_name"
   	fi
 fi
