@@ -82,6 +82,7 @@ echo $packs_link
 # check sources
 if [[ 'main' == $packs_mode ]];then
 
+	echo "prep step 7"
 	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
     	echo "package not found";
 		exit 0;
@@ -94,20 +95,29 @@ fi
 
 if [[ 'aur' == $packs_mode ]]||[[ 'aur-bin' == $packs_mode ]];then
 
+	echo "prep step 7.1"
 	su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
+
+	echo "prep step 7.2"
 	rm -rf /home/builder/yay-bin
 
+	echo "prep step 7.3"
 	if [[ -z $(yay -Si --aur "$packs_name" 2>/dev/null) ]]; then
 		return 0
 	fi
 
+	echo "prep step 7.4"
 	mkdir -p ./work
+
+	echo "prep step 7.5"
 	su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git ./work/"
 
+	echo "prep step 7.8"
 	if [[ 'aur' == $packs_mode ]];then
 		packs_kind="make"
 	fi
 
+	echo "prep step 7.9"
 	ls ./work	
 fi
 
