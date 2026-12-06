@@ -1,4 +1,10 @@
 {
   "org": "rozard-labs",
-  "repos": []
+  "repos": [
+    "packer1",
+    "packer2",
+    "packer3",
+    "packers",
+    "packer4"
+  ]
 }
