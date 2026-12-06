@@ -1,4 +1,4 @@
-name: Make Package
+name: Package Compilers
 
 on:
   workflow_dispatch:
