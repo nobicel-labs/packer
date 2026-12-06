@@ -1,9 +1,0 @@
-[
-  {
-    "org": "rozard-labs",
-    "repo": "posture",
-    "target": "rozard-labs/posture",
-    "workflow": "make.yml",
-    "started_at": "2026-12-06T16:23:00Z"
-  }
-]
