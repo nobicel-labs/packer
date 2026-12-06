@@ -1,15 +1,6 @@
 {
-  "org": "radova-packs",
+  "org": "rozard-labs",
   "repos": [
-    "noctalia",
-    "gtk3",
-    "gtk4",
-    "kitty",
-    "noctalia-greeter",
-    "fastfetch",
-    "networkmanager",
-    "plymouth",
-    "shelly",
-    "onlyoffice"
+    "posture"
   ]
 }
