@@ -27,13 +27,11 @@ jobs:
           source engine/help/send-tele-sign.sh
           source engine/pool/pool-pack-name.sh
 
-          message=$(printf "POOL PACKAGE NAMES READY\n\ncore.txt: %s\nextra.txt: %s\ncover.txt: %s\nBranch: %s\nRun: %s/%s/actions/runs/%s\n" \
+          message=$(printf "POOL PACKAGE NAMES READY\n\ncore.txt: %s\nextra.txt: %s\ncover.txt: %s\nBranch: %s\nRun ID: %s\n" \
                 "$(wc -l < "${PACK_DIR}/core.txt")" \
                 "$(wc -l < "${PACK_DIR}/extra.txt")" \
                 "$(wc -l < "${PACK_DIR}/cover.txt")" \
                 "${GITHUB_REF_NAME}" \
-                "${GITHUB_SERVER_URL}" \
-                "${GITHUB_REPOSITORY}" \
                 "${GITHUB_RUN_ID}")
 
           send_tele "$message"
