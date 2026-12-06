@@ -107,10 +107,10 @@ if [[ 'aur' == $packs_mode ]];then
 fi
 
 echo "prep step 7.5"
-if [[ -z $( ls -la /home/builder/${packs_name} ) ]];then
+if [[ -z $( ls -la /home/builder ) ]];then
 	echo "error: package not found"
 	exit 0
 fi
 
 echo "prep step 7.6"
-ls -la /home/builder/${packs_name}
+ls -la /home/builder/
