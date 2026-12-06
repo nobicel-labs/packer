@@ -1,2 +1,2 @@
-# packers
-Pakcage Repository Release and Aggregator
+# Verapol
+Packers Module For Package Building and Automation
