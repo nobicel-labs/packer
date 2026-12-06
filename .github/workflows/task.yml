@@ -1,4 +1,4 @@
-name: Task Management
+name: Task Management (Single)
 
 on:
   workflow_dispatch:
@@ -8,8 +8,8 @@ on:
         required: false
         type: string
         default: ""
-      repos:
-        description: "Comma-separated repo names (leave empty to fetch all non-archived repos in org)"
+      repo:
+        description: "Single repo name or owner/repo (leave empty to pick first repo in org)"
         required: false
         type: string
         default: ""
@@ -24,7 +24,7 @@ permissions:
   actions: write
 
 jobs:
-  dispatch-task:
+  dispatch-one:
     runs-on: ubuntu-latest
     steps:
       - name: Ensure gh cli is installed
@@ -36,64 +36,63 @@ jobs:
             sudo apt-get update && sudo apt-get install -y gh
           fi
 
-      - name: Resolve target repositories
-        id: resolve_targets
+      - name: Resolve single target repository
+        id: resolve_target
         env:
           GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
           INPUT_ORG: ${{ inputs.org }}
-          INPUT_REPOS: ${{ inputs.repos }}
+          INPUT_REPO: ${{ inputs.repo }}
           DEFAULT_ORG: ${{ github.repository_owner }}
         run: |
           set -Eeuo pipefail
-          trap 'printf "%s" "resolve target repositories" > /tmp/task_step.name; echo "Step [resolve target repositories] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/task_error.log' ERR
+          trap 'printf "%s" "resolve single target repository" > /tmp/task_step.name; echo "Step [resolve single target repository] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/task_error.log' ERR
 
           target_org="${INPUT_ORG:-$DEFAULT_ORG}"
+          clean_repo=$(printf '%s' "$INPUT_REPO" | xargs)
 
-          if [[ -n "$INPUT_REPOS" ]]; then
-            targets_json=$(printf '%s' "$INPUT_REPOS" | jq -Rc --arg org "$target_org" '
-              split(",")
-              | map(gsub("^\\s+|\\s+$"; ""))
-              | map(select(length > 0))
-              | map(if contains("/") then . else "\($org)/\(.)" end)
-            ')
+          if [[ -n "$clean_repo" ]]; then
+            if [[ "$clean_repo" == */* ]]; then
+              target="$clean_repo"
+            else
+              target="${target_org}/${clean_repo}"
+            fi
           else
-            targets_json=$(gh repo list "$target_org" --no-archived --limit 200 --json nameWithOwner --jq '[.[].nameWithOwner]')
+            target=$(gh repo list "$target_org" --no-archived --limit 1 --json nameWithOwner --jq '.[0].nameWithOwner // empty')
           fi
 
-          count=$(printf '%s' "$targets_json" | jq 'length')
-          echo "Resolved ${count} target repositories for org '${target_org}'."
-
-          if [[ "$count" -eq 0 ]]; then
-            echo "has_tasks=false" >> "$GITHUB_OUTPUT"
-            echo "targets=[]" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_tasks=true" >> "$GITHUB_OUTPUT"
-            echo "targets=${targets_json}" >> "$GITHUB_OUTPUT"
+          if [[ -z "$target" ]]; then
+            echo "No target repository resolved."
+            echo "has_task=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
 
-      - name: Dispatch make workflow for targets
-        if: steps.resolve_targets.outputs.has_tasks == 'true'
+          repo_name="${target##*/}"
+          echo "Target resolved: ${target}"
+          echo "has_task=true" >> "$GITHUB_OUTPUT"
+          echo "target=${target}" >> "$GITHUB_OUTPUT"
+          echo "repo_name=${repo_name}" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch make workflow once
+        if: steps.resolve_target.outputs.has_task == 'true'
         env:
           GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
           PACKER_REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
           MAKE_WORKFLOW: "make.yml"
-          TARGETS_JSON: ${{ steps.resolve_targets.outputs.targets }}
+          TARGET_REPO: ${{ steps.resolve_target.outputs.target }}
+          REPO_NAME: ${{ steps.resolve_target.outputs.repo_name }}
           FORCE_BUILD: ${{ inputs.force_build }}
         run: |
           set -Eeuo pipefail
-          trap 'printf "%s" "dispatch make workflow" > /tmp/task_step.name; echo "Step [dispatch make workflow] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/task_error.log' ERR
+          trap 'printf "%s" "dispatch make workflow once" > /tmp/task_step.name; echo "Step [dispatch make workflow once] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/task_error.log' ERR
 
-          while IFS= read -r target; do
-            repo_name="${target##*/}"
-            echo "=== Dispatching ${MAKE_WORKFLOW} for ${target} ==="
-            gh workflow run "$MAKE_WORKFLOW" \
-              -R "$PACKER_REPO" \
-              --ref "$TARGET_BRANCH" \
-              -f target_repo="$target" \
-              -f repo_name="$repo_name" \
-              -f force_build="$FORCE_BUILD"
-          done < <(printf '%s' "$TARGETS_JSON" | jq -r '.[]')
+          echo "=== Dispatching ${MAKE_WORKFLOW} once for ${TARGET_REPO} ==="
+          gh workflow run "$MAKE_WORKFLOW" \
+            -R "$PACKER_REPO" \
+            --ref "$TARGET_BRANCH" \
+            -f target_repo="$TARGET_REPO" \
+            -f repo_name="$REPO_NAME" \
+            -f force_build="$FORCE_BUILD"
 
       - name: Notify telegram on completion
         if: success()
@@ -102,11 +101,10 @@ jobs:
           TELE_GROUP: ${{ secrets.TEAM_CHATS }}
           ACTION_NAME: ${{ github.workflow }}
           ORG: ${{ github.repository_owner }}
-          REPO_NAME: ${{ github.repository }}
+          TARGET_REPO: ${{ steps.resolve_target.outputs.target || github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
           RUN_ID: ${{ github.run_id }}
           SERVER_URL: ${{ github.server_url }}
-          TARGETS_JSON: ${{ steps.resolve_targets.outputs.targets }}
         run: |
           set -euo pipefail
 
@@ -115,10 +113,9 @@ jobs:
             exit 0
           fi
 
-          dispatched_count=$(printf '%s' "${TARGETS_JSON:-[]}" | jq 'length')
-          run_url="${SERVER_URL}/${REPO_NAME}/actions/runs/${RUN_ID}"
-          message=$(printf "REBUILD DISPATCH COMPLETED\n\nStatus: Dispatched %s repositories.\nWorkflow: %s\nOrganization: %s\nRepository: %s\nBranch: %s\nRun Details: %s\n" \
-            "$dispatched_count" "$ACTION_NAME" "$ORG" "$REPO_NAME" "$BRANCH_NAME" "$run_url")
+          run_url="${SERVER_URL}/${{ github.repository }}/actions/runs/${RUN_ID}"
+          message=$(printf "SINGLE DISPATCH COMPLETED\n\nTarget: %s\nWorkflow: %s\nOrganization: %s\nBranch: %s\nRun Details: %s\n" \
+            "$TARGET_REPO" "$ACTION_NAME" "$ORG" "$BRANCH_NAME" "$run_url")
 
           curl -fsSL \
             --retry 3 \
@@ -159,7 +156,7 @@ jobs:
           fi
 
           run_url="${SERVER_URL}/${REPO_NAME}/actions/runs/${RUN_ID}"
-          message=$(printf "REBUILD DISPATCH FAILED\n\nAction: %s\nStep: %s\nOrganization: %s\nRepository: %s\nBranch: %s\nError: %s\nRun: %s\n" \
+          message=$(printf "SINGLE DISPATCH FAILED\n\nAction: %s\nStep: %s\nOrganization: %s\nRepository: %s\nBranch: %s\nError: %s\nRun: %s\n" \
             "$ACTION_NAME" "$step_name" "$ORG" "$REPO_NAME" "$BRANCH_NAME" "$error_detail" "$run_url")
 
           curl -fsSL \
