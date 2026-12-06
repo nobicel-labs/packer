@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Al Muhdil Karim <null@yuros.org>
+
 set -euo pipefail
 
 GIT_DIR_PATH="$(git rev-parse --git-dir 2>/dev/null || true)"
