@@ -1,9 +1,0 @@
-[
-  {
-    "org": "rozard-labs",
-    "repo": "packer1",
-    "target": "rozard-labs/packer1",
-    "workflow": "make.yml",
-    "started_at": "2026-12-06T19:15:04Z"
-  }
-]
