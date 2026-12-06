@@ -117,6 +117,7 @@ fi
 # check sources
 echo "prep step 9"
 packs_dirs="";
+
 if [[ $packs_kind == "aur" ]];then
 
 	echo "prep step 9.1"
@@ -133,8 +134,8 @@ if [[ $packs_kind == "aur" ]];then
 	su - builder -c "yay -G $packs_name"
 
 	echo "prep step 9.5"
-	if [[ ! -d /home/builder/$packs_name ]];then
-		echo "error: package not found at local storage" >&2
+	if [[ ! -d "$packs_dirs" || -z "$(ls -A "$packs_dirs" 2>/dev/null)" ]]; then
+		echo "[ERROR] Failed build, target directory not found or empty" >&2
 		exit 1
 	fi
 
@@ -146,17 +147,29 @@ fi
 
 if [[ $packs_kind == "core" ]];then
 
-	echo "prep step 9.1"
+	packs_dirs="/home/builder/$packs_name"
+
+	echo "prep step 9.1 -- core downlaod "
 	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
     	echo "package not found" >&2
 		exit ;
 	fi
 
-	pacman -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}
+	dest_dir="/home/builder/${packs_name}"
+  	mkdir -p "$packs_dirs"
+  	chown -R alpm:alpm "$packs_dirs"
+
+	pacman -Swdd --noconfirm --cachedir "$dest_dir" "${packs_name}"
+	chown -R builder:builder "$dest_dir"
 
 	echo "prep step 9.2"
-	ls -la /home/builder/$packs_name
-	packs_dirs="/home/builder/$packs_name"
+	# validate source directory is exist 
+	echo "prep step 9.3"
+
+	if [[ ! -d "$packs_dirs" || -z "$(ls -A "$packs_dirs" 2>/dev/null)" ]]; then
+		echo "[ERROR] Failed build, target directory not found or empty" >&2
+		exit 1
+	fi
 
 	packs_mode="pack";
 fi
@@ -167,7 +180,6 @@ if [[ $packs_kind == "source" ]];then
 	if gh repo view "$packs_repo" >/dev/null 2>&1; then
 
 		packs_dirs="/home/builder/$packs_name"
-
 
 		# clone repository and retrive souce code 
 		echo "prep step 9.1"
@@ -180,8 +192,8 @@ if [[ $packs_kind == "source" ]];then
 		# validate source directory is exist 
 		echo "prep step 9.3"
 
-		if [[ -d $( ls "$packs_dirs" ) ]];then
-			echo "[ERROR] Failed build, target directory not found" >&2
+		if [[ ! -d "$packs_dirs" || -z "$(ls -A "$packs_dirs" 2>/dev/null)" ]]; then
+			echo "[ERROR] Failed build, target directory not found or empty" >&2
 			exit 1
 		fi
 	fi
