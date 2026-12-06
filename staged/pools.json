@@ -1,7 +1,6 @@
 {
   "org": "rozard-labs",
   "repos": [
-    "packer3",
     "packers",
     "packer4"
   ]
