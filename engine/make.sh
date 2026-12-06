@@ -80,6 +80,9 @@ echo $packs_repo
 echo "prep step 8"
 packs_dirs="/tmp/$packs_name"
 
+echo "prep step 9"
+packs_outs="$packs_dirs/outs"
+
 
 # end step when condition doest meet.
 skip_step=false;
@@ -152,8 +155,15 @@ if [[ $packs_kind == "core" ]];then
 		exit ;
 	fi
 
-	mkdir -p "$packs_dirs"
-	pacman -Swdd --noconfirm --cachedir "$packs_dirs" "${packs_name}"
+	if [[ "sync" == "$packs_mode" ]]; then
+		mkdir -p "$packs_outs"
+		pacman -Swdd --noconfirm --cachedir "$packs_outs" "${packs_name}"
+	fi
+
+	if [[ "sync" != "$packs_mode" ]]; then
+		mkdir -p "$packs_dirs"
+		pacman -Swdd --noconfirm --cachedir "$packs_dirs" "${packs_name}"
+	fi
 
 	echo "prep step 9.2"
 	# validate source directory is exist 
@@ -234,6 +244,45 @@ if [[ "pack" == "$packs_mode" ]]; then
   echo "[BUILD] pack mode"
 fi
 
+
 if [[ "sync" == "$packs_mode" ]]; then
-  echo "[BUILD] sync mode"
+
+
 fi
+
+
+# release pack
+echo "[BUILD] pack mode"
+
+# ambil semua file di direktori hasil download ($packs_dirs)
+shopt -s nullglob
+assets=( "$packs_outs"/* )
+
+if [[ ${#assets[@]} -eq 0 ]]; then
+	echo "[ERROR] No package files found in $packs_outs to upload" >&2
+	exit 1
+fi
+
+# mentukan tag release
+first_file=$(basename "${assets[0]}")
+versi_tag="${pack_vers:-$first_file}"
+
+
+# cleaning charater karakter ':' 
+versi_tag="${versi_tag//:/-}"
+
+
+echo "[INFO] Uploading assets to ${local_repo} (tag: ${versi_tag})..."
+
+if gh release view "$versi_tag" --repo "$local_repo" >/dev/null 2>&1; then
+	gh release upload "$versi_tag" "${assets[@]}" \
+	--repo "$local_repo" \
+	--clobber
+else
+	gh release create "$versi_tag" "${assets[@]}" \
+	--repo "$local_repo" \
+	--title "${packs_name} ${versi_tag}" \
+	--notes "Automated package release for ${packs_name}"
+fi
+
+echo "[SUCCESS] Upload completed."
