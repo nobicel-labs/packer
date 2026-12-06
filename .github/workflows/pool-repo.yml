@@ -24,6 +24,7 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Sy --noconfirm
+          source engine/pool/send-tele-sign.sh
           source engine/pool/pool-pack-name.sh
 
           message=$(printf "POOL PACKAGE NAMES READY\n\ncore.txt: %s\nextra.txt: %s\ncover.txt: %s\nBranch: %s\nRun: %s/%s/actions/runs/%s\n" \
