@@ -84,7 +84,7 @@ if [[ 'core' == $packs_mode ]];then
 	echo "prep step 7.1"
 	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
     	echo "package not found";
-		exit 0;
+		exit 1;
 	fi
 
 	pacman -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}
@@ -102,7 +102,7 @@ if [[ 'aur' == $packs_mode ]];then
 
 	echo "prep step 7.3"
 	if [[ -z $(yay -Si --aur "$packs_name" 2>/dev/null) ]]; then
-		return 0
+		return 1
 	fi
 
 	echo "prep step 7.4"
@@ -111,7 +111,7 @@ if [[ 'aur' == $packs_mode ]];then
 	echo "prep step 7.5"
 	if [[ ! -d /home/builder/$packs_name ]];then
 		echo "error: package not found"
-		exit 0
+		exit 1
 	fi
 
 	echo "prep step 7.6"
