@@ -7,37 +7,36 @@ REPO_FILE="${REPO_FILE:-${ROOT_DIRS}/staged/active.json}"
 
 read_stat_file() {
 
-  local field="$1"
+	local field="$1"
 
-  if [[ ! -f "${REPO_FILE}" ]]; then
-    echo "Active state file not found: ${REPO_FILE}" >&2
-    return 1
-  fi
+	if [[ ! -f "${REPO_FILE}" ]]; then
+		echo "Active state file not found: ${REPO_FILE}" >&2
+		return 1
+	fi
 
-  if ! jq -e 'type == "array" and length > 0' "${REPO_FILE}" >/dev/null 2>&1; then
-    echo "Invalid or empty JSON array in: ${REPO_FILE}" >&2
-    return 1
-  fi
+	if ! jq -e 'type == "array" and length > 0' "${REPO_FILE}" >/dev/null 2>&1; then
+		echo "Invalid or empty JSON array in: ${REPO_FILE}" >&2
+		return 1
+	fi
 
-  jq -r ".[0].${field} // empty" "${REPO_FILE}"
+	jq -r ".[0].${field} // empty" "${REPO_FILE}"
 }
 
 read_repo_stat() {
 
-  local json_str="$1"
-  local field="$2"
-  local value
+	local json_str="$1"
+	local field="$2"
+	local value
 
-  value=$(printf '%s' "$json_str" | jq -r --arg path "${field}" '
-    getpath($path | split(".")) // empty
-  ')
+	value=$(printf '%s' "$json_str" | jq -r --arg path "${field}" '
+		getpath($path | split(".")) // empty
+	')
 
-  if [[ -z "${value}" ]]; then
-    echo "false"
-    return 1
-  fi
+	if [[ -z "${value}" ]]; then
+		empty
+	fi
 
-  printf '%s\n' "${value}"
+	printf '%s\n' "${value}"
 }
 
 echo "prep step 1"
@@ -78,13 +77,20 @@ packs_repo=$(read_repo_stat "$local_make" "repo")
 echo $packs_repo
 
 
+# check local package version 
+pack_vers=$(empty);
+if gh release list -R rozard-labs/posture &> /dev/null;then
+	echo 'have remove version';
+fi
+
+
 # check sources
 if [[ 'core' == $packs_mode ]];then
 
 	echo "prep step 7.1"
 	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
     	echo "package not found";
-		exit 1;
+		exit ;
 	fi
 
 	pacman -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}
@@ -102,7 +108,8 @@ if [[ 'aur' == $packs_mode ]];then
 
 	echo "prep step 7.3"
 	if [[ -z $(yay -Si --aur "$packs_name" 2>/dev/null) ]]; then
-		return 1
+		echo "error: package not found on remote resources"
+		exit 1
 	fi
 
 	echo "prep step 7.4"
@@ -110,7 +117,7 @@ if [[ 'aur' == $packs_mode ]];then
 
 	echo "prep step 7.5"
 	if [[ ! -d /home/builder/$packs_name ]];then
-		echo "error: package not found"
+		echo "error: package not found at local storage"
 		exit 1
 	fi
 
@@ -147,8 +154,3 @@ if [[ 'source' == $packs_mode ]];then
 		ls "/home/builder/$packs_name"
 	fi
 fi
-
-
-
-
-
