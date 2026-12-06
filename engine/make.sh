@@ -46,7 +46,7 @@ echo $local_repo
 
 echo "prep step 2"
 local_vers=$(gh release view -R "$local_repo" --json tagName -q .tagName 2>/dev/null || echo "false")
-echo $local_repo
+echo $local_vers
 
 echo "prep step 3"
 local_make=$(
@@ -78,23 +78,29 @@ packs_repo=$(read_repo_stat "$local_make" "repo")
 echo $packs_repo
 
 
-# check sources
-if [[ 'core' == $packs_mode ]];then
+# check version
+if [[! -z local_vers ]];then
 
-	echo "prep step 7.1"
-	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
-    	echo "package not found";
-		exit 0;
+	if [[ 'aur' == $packs_kind ]];then
+
 	fi
 
-	pacman -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}
+	if [[ 'core' == $packs_kind ]];then
 
-	echo "prep step 7.2"
-	ls -la /home/builder/$packs_name
+	fi
+
+	if [[ 'source' == $packs_kind ]];then
+
+	fi
+
+	if [[ 'appimage' == $packs_kind ]];then
+
+	fi
 fi
 
 
-if [[ 'aur' == $packs_mode ]];then
+# prepare sources
+if [[ 'aur' == $packs_kind ]];then
 
 	echo "prep step 7.1"
 	su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
@@ -115,7 +121,34 @@ if [[ 'aur' == $packs_mode ]];then
 	fi
 
 	echo "prep step 7.6"
-	ls -la /home/builder/$packs_name
+	ls -la "/home/builder/$packs_name"
+fi
+
+
+if [[ 'core' == $packs_kind ]];then
+
+	echo "prep step 7.1"
+	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
+    	echo "package not found";
+		exit 0;
+	fi
+
+	pacman -Swdd --noconfirm --cachedir /home/builder/ "$packs_name"
+
+	echo "prep step 7.2"
+	ls -la "/home/builder/$packs_name"
+fi
+
+
+if [[ 'source' == $packs_kind ]];then
+
+	echo "prep step 7.1"
+	if gh repo view "$packs_repo" >/dev/null 2>&1; then
+
+		echo "prep step 7.2"
+   		gh repo clone "$packs_repo" "/home/builder/$packs_name"
+		ls "/home/builder/$packs_name"
+	fi
 fi
 
 
@@ -137,16 +170,24 @@ if [[ 'appimage' == $packs_kind ]];then
 fi
 
 
-if [[ 'source' == $packs_mode ]];then
+# builds sources
+
+if [[ 'aur' == $packs_kind ]];then
 
 	echo "prep step 7.1"
-	if gh repo view "$packs_repo" >/dev/null 2>&1; then
-
-		echo "prep step 7.2"
-   		gh repo clone "$packs_repo" "/home/builder/$packs_name"
-		ls "/home/builder/$packs_name"
+	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
+    	echo "package not found";
+		exit 0;
 	fi
+
+	pacman -Swdd --noconfirm --cachedir /home/builder/ "$packs_name"
+
+	echo "prep step 7.2"
+	ls -la "/home/builder/$packs_name"
 fi
+
+
+
 
 
 

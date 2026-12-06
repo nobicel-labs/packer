@@ -1,8 +1,8 @@
 {
     "name": "app-name",
     "desc": "app description",
-    "kind": "make, pack, sync, appimage",
-    "mode": "core, aur, source, appimage",
+    "kind": "core, aur, source, appimage",
+    "mode": "make, pack, sync",
     "source": {
         "name": "0ad",
         "type": "extra",
