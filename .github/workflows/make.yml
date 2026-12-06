@@ -36,7 +36,7 @@ jobs:
           pacman -Syu --noconfirm
 
           # Install required toolchain, GitHub CLI, compression utilities, and kernel build dependencies
-          pacman -S --noconfirm git github-cli jq
+          pacman -S --noconfirm git github-cli jq unzip
 
       - name: prepare unprivileged user
         run: |
@@ -53,6 +53,20 @@ jobs:
           FORCE_BUILD: ${{ inputs.force_build }}
         run: |
           bash engine/make.sh 
+
+      - name: trigger task management workflow
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
+          PACKER_REPO: ${{ github.repository }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+          TASK_WORKFLOW: "task.yml"
+        run: |
+          set -euo pipefail
+          trap 'echo "Step [trigger task management workflow] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
+
+          echo "=== Triggering ${TASK_WORKFLOW} on ${PACKER_REPO} (ref: ${TARGET_BRANCH}) ==="
+          gh workflow run "$TASK_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
 
       - name: notify telegram on failure
         if: failure()
