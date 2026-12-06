@@ -69,6 +69,6 @@ pool_pack_getall() {
     echo "Done. Total combined packages (core + extra) written to '$cover_file': $(wc -l < "$cover_file")"
 }
 
-pool_pack_allpac()
-pool_pack_getall()
-pool_pack_extras()
+pool_pack_allpac &&
+pool_pack_getall &&
+pool_pack_extras
