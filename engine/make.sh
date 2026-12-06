@@ -137,19 +137,16 @@ if [[ 'appimage' == $packs_mode ]];then
 
 	echo "prep appimage"
 	echo "prep step 7.1"
-	gh repo view "$packs_repo" >/dev/null 2>&1
 
-	if [ $? -eq 0 ]; then
+	if gh repo view "$packs_repo" >/dev/null 2>&1; then
 
 		echo "prep step 7.2"
 		mkdir -p "/home/builder/$packs_name"
 
-		gh release download --repo "$packs_repo" --pattern "*.AppImage" --dir "/home/builder/$packs_name"
-
-		if [ $? -eq 0 ]; then
+		if gh release download --repo "$packs_repo" --pattern "*.AppImage" --dir "/home/builder/$packs_name"; then
 			ls -lh "/home/builder/$packs_name"/*.AppImage
 		fi
-	if
+	fi
 fi
 
 
