@@ -78,7 +78,7 @@ packs_repo=$(read_repo_stat "$local_make" "repo")
 echo $packs_repo
 
 echo "prep step 8"
-packs_dirs="/tmp/builder/$packs_name"
+packs_dirs="/tmp/$packs_name"
 
 
 # end step when condition doest meet.
@@ -120,7 +120,6 @@ fi
 
 # check sources
 echo "prep step 9"
-packs_dirs="";
 
 if [[ $packs_kind == "aur" ]];then
 
