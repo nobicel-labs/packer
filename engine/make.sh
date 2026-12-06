@@ -92,21 +92,21 @@ fi
 echo "prep step 8"
 if [[ ! -z $pack_vers ]];then
 
-	if [[ 'aur' -eq $packs_mode ]];then
+	if [[ $packs_mode == "aur" ]];then
 		echo 'version aur'
 	fi
 
-	if [[ 'core' -eq $packs_mode ]];then
+	if [[ $packs_mode == "core" ]];then
 
 		echo 'version core'
 	fi
 
-	if [[ 'source' -eq $packs_mode ]];then
+	if [[ $packs_mode == "source" ]];then
 
 		echo 'version source'
 	fi
 
-	if [[ 'appimage' -eq $packs_mode ]];then
+	if [[ $packs_mode == 'appimage' ]];then
 
 		echo 'version appimage'
 	fi
