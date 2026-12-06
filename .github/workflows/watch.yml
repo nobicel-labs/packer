@@ -1,0 +1,96 @@
+name: Watch Arch Core Package Updates
+
+on:
+  schedule:
+    # Cek setiap 30 menit sekali
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check-updates:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout orchestrator repo
+        uses: actions/checkout@v4
+
+      - name: Ambil daftar paket dan versi terbaru dari core.db
+        run: |
+          mkdir -p state workdir
+          curl -sL https://pkgbuild.com | tar -xzf - -C workdir
+
+          # Ekstrak pasangan nama_paket:versi dari setiap file desc
+          python3 - << 'EOF'
+          import glob
+
+          packages = []
+          for desc_path in glob.glob("workdir/*/desc"):
+              with open(desc_path, "r", encoding="utf-8", errors="ignore") as f:
+                  lines = [line.strip() for line in f.readlines()]
+              name = ver = ""
+              for i, line in enumerate(lines):
+                  if line == "%NAME%" and i + 1 < len(lines):
+                      name = lines[i + 1]
+                  elif line == "%VERSION%" and i + 1 < len(lines):
+                      ver = lines[i + 1]
+              if name and ver:
+                  packages.append(f"{name}:{ver}")
+
+          packages.sort()
+          with open("state/current-versions.txt", "w") as out:
+              out.write("\n".join(packages) + "\n")
+          EOF
+
+      - name: Bandingkan versi dan picu update pada repo terkait
+        env:
+          GH_TOKEN: ${{ secrets.ORG_PAT_TOKEN }}
+          ORG_NAME: rozard-labs
+          TEMPLATE_REPO: rozard-labs/posture
+        run: |
+          touch state/last-versions.txt
+
+          # Cari baris baru atau versi yang berubah
+          comm -13 state/last-versions.txt state/current-versions.txt > state/updated.txt
+
+          if [ ! -s state/updated.txt ]; then
+            echo "Tidak ada paket core yang diperbarui."
+            exit 0
+          fi
+
+          echo "Paket yang diperbarui / baru:"
+          cat state/updated.txt
+
+          while IFS=: read -r pkg ver; do
+            echo "=== Memproses update: $pkg ($ver) ==="
+
+            # Jika paket baru belum punya repo, buat dari template
+            if ! gh repo view "$ORG_NAME/$pkg" >/dev/null 2>&1; then
+              echo "Paket baru terdeteksi! Membuat repo $ORG_NAME/$pkg..."
+              gh repo create "$ORG_NAME/$pkg" \
+                --template "$TEMPLATE_REPO" \
+                --public \
+                --description "Arch Linux core package: $pkg"
+              sleep 5
+            fi
+
+            # Picu workflow update README pada repo paket tersebut
+            echo "Mengirim sinyal update ke $ORG_NAME/$pkg..."
+            gh workflow run update-readme.yml --repo "$ORG_NAME/$pkg" || echo "Gagal memicu $pkg"
+            sleep 2
+          done < state/updated.txt
+
+          # Simpan state terbaru
+          mv state/current-versions.txt state/last-versions.txt
+          rm -rf state/updated.txt workdir
+
+      - name: Simpan state versi terbaru ke repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+          git add state/last-versions.txt
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update state versi paket core Arch Linux"
+            git push
+          fi

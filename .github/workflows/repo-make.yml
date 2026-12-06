@@ -1,0 +1,84 @@
+name: Bulk Create & Sync Arch Core Repos
+
+on:
+  workflow_dispatch:
+    inputs:
+      org_name:
+        description: 'Nama Organisasi GitHub'
+        required: true
+        default: 'rozard-labs'
+      template_repo:
+        description: 'Repository template'
+        required: true
+        default: 'rozard-labs/posture'
+      visibility:
+        description: 'Visibilitas repository'
+        required: true
+        default: 'public'
+        type: choice
+        options:
+          - public
+          - private
+      limit:
+        description: 'Batas jumlah paket untuk testing (0 = semua paket)'
+        required: true
+        default: '5'
+
+jobs:
+  sync-repos:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil daftar paket core Arch Linux
+        run: |
+          curl -fsSL https://pkgbuild.com | \
+            tar -tzf - | \
+            grep '/desc$' | \
+            sed -E 's/-[0-9].*//' | \
+            sort -u > core-packages.txt
+
+          TOTAL=$(wc -l < core-packages.txt)
+          echo "Total paket ditemukan: $TOTAL"
+          if [ "$TOTAL" -eq 0 ]; then
+            echo "Error: Daftar paket kosong!"
+            exit 1
+          fi
+
+      - name: Buat repo dan picu update README
+        env:
+          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
+        run: |
+          ORG="${{ github.event.inputs.org_name }}"
+          TEMPLATE="${{ github.event.inputs.template_repo }}"
+          VISIBILITY="${{ github.event.inputs.visibility }}"
+          LIMIT="${{ github.event.inputs.limit }}"
+          COUNT=0
+
+          while read -r pkg; do
+            if [ "$LIMIT" -gt 0 ] && [ "$COUNT" -ge "$LIMIT" ]; then
+              echo "Mencapai batas uji coba ($LIMIT paket). Berhenti."
+              break
+            fi
+
+            echo "=== Memproses: $ORG/$pkg ==="
+
+            # 1. Buat repo jika belum ada
+            if gh repo view "$ORG/$pkg" >/dev/null 2>&1; then
+              echo "Repo sudah ada, melewati pembuatan..."
+            else
+              echo "Membuat repository baru dari template..."
+              gh repo create "$ORG/$pkg" \
+                --template "$TEMPLATE" \
+                --"$VISIBILITY" \
+                --description "Arch Linux core package: $pkg"
+
+              # Beri jeda agar file dari template selesai disalin oleh GitHub
+              sleep 5
+            fi
+
+            # 2. Picu workflow Update Package README di repo tujuan
+            echo "Memicu workflow update-readme.yml di $ORG/$pkg..."
+            gh workflow run update-readme.yml --repo "$ORG/$pkg" || echo "Gagal memicu workflow pada $pkg"
+
+            COUNT=$((COUNT + 1))
+            sleep 3 # Jeda aman untuk menghindari GitHub API rate limit
+          done < core-packages.txt

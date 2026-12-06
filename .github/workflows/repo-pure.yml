@@ -1,0 +1,44 @@
+name: Cleanup Testing Repos
+
+on:
+  workflow_dispatch:
+    inputs:
+      org_name:
+        description: 'Nama Organisasi GitHub'
+        required: true
+        default: 'rozard-labs'
+      confirm:
+        description: 'Ketik DELETE untuk konfirmasi penghapusan'
+        required: true
+
+jobs:
+  cleanup-repos:
+    if: github.event.inputs.confirm == 'DELETE'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hapus semua repository paket hasil testing
+        env:
+          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
+        run: |
+          ORG="${{ github.event.inputs.org_name }}"
+
+          # Mengambil hanya repo yang deskripsinya diawali "Arch Linux core package:"
+          # Repo penting seperti 'posture' dan 'packer1' AMAN dan tidak akan disentuh
+          gh repo list "$ORG" --limit 1000 --json name,description \
+            --jq '.[] | select(.description != null and (.description | startswith("Arch Linux core package:"))) | .name' > repos-to-delete.txt
+
+          TOTAL=$(wc -l < repos-to-delete.txt)
+          echo "Ditemukan $TOTAL repository testing untuk dihapus."
+
+          if [ "$TOTAL" -eq 0 ]; then
+            echo "Tidak ada repository testing yang ditemukan."
+            exit 0
+          fi
+
+          while read -r repo; do
+            echo "Menghapus $ORG/$repo ..."
+            gh repo delete "$ORG/$repo" --yes
+            sleep 2
+          done < repos-to-delete.txt
+
+          echo "Selesai! Semua repository testing berhasil dihapus."
