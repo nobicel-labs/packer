@@ -284,3 +284,5 @@ else
 fi
 
 echo "[SUCCESS] Upload completed."
+
+rm $REPO_FILE;
