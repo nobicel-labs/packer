@@ -191,39 +191,31 @@ if [[ $packs_kind == "source" ]];then
 fi
 
 
-if [[ $packs_kind == "appimage" ]];then
+if [[ "$packs_kind" == "appimage" ]]; then
 
-	if gh repo view "$packs_repo" >/dev/null 2>&1; then
+  if gh repo view "$packs_repo" >/dev/null 2>&1; then
 
-		# create target build
-		echo "prep step 9.1"
-		mkdir -p "$packs_dirs"
+    echo "prep step 9.1"
+    mkdir -p "$packs_dirs"
 
-		# check release before download
-		echo "prep step 9.2"
+    echo "prep step 9.2"
+    if gh release download --repo "$packs_repo" --pattern "*.AppImage" --dir "$packs_dirs"; then
+	
+		files=( "$packs_dirs"/*.AppImage )
 
-		if gh release download --repo "$packs_repo" --pattern "*.AppImage" --dir "$packs_dirs"; then
-
-			$files=( "$packs_dirs"/*.AppImage )
-
-			# hapus file kedua dan seterusnya jika jumlahnya lebih dari 1
-			echo "prep step 9.2"
-
-			if [ "${#files[@]}" -gt 1 ]; then
-				rm -f "${files[@]:1}"
-			fi
-
-			# validate source directory is exist 
-			echo "prep step 9.3"
-
-			if [[ -f $files ]];then
-				echo "[ERROR] Failed build, file appimage not found" >&2
-				exit 1
-			fi
-
-			packs_mode="pack";
+		if [ "${#files[@]}" -gt 1 ]; then
+			rm -f "${files[@]:1}"
 		fi
-	fi
+
+		echo "prep step 9.3"
+		if [[ ! -f "${files[0]:-}" ]]; then
+			echo "[ERROR] Failed build, file appimage not found" >&2
+			exit 1
+		fi
+
+		packs_mode="pack"
+    fi
+  fi
 fi
 
 # validation source
