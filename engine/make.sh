@@ -79,15 +79,18 @@ echo $packs_link
 
 
 # check sources
-if [[ 'main' == $packs_mode ]];then
+if [[ 'core' == $packs_mode ]];then
 
-	echo "prep step 7"
+	echo "prep step 7.1"
 	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
     	echo "package not found";
 		exit 0;
 	fi
 
 	pacman -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}
+
+	echo "prep step 7.2"
+	ls -la /home/builder/$packs_name
 fi
 
 
@@ -104,13 +107,15 @@ if [[ 'aur' == $packs_mode ]];then
 
 	echo "prep step 7.4"
 	su - builder -c "yay -G $packs_name"
+
+	echo "prep step 7.5"
+	if [[ ! -d /home/builder/$packs_name ]];then
+		echo "error: package not found"
+		exit 0
+	fi
+
+	echo "prep step 7.6"
+	ls -la /home/builder/$packs_name
 fi
 
-echo "prep step 7.5"
-if [[ -z $( ls -la /home/builder ) ]];then
-	echo "error: package not found"
-	exit 0
-fi
 
-echo "prep step 7.6"
-ls -la /home/builder/

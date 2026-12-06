@@ -2,7 +2,7 @@
     "name": "app-name",
     "desc": "app description",
     "kind": "make, pack, sync, appimage",
-    "mode": "main, aur, aur-bin, source, appimage",
+    "mode": "core, aur, source, appimage",
     "source": {
         "name": "0ad",
         "type": "extra",
