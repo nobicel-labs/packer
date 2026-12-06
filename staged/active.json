@@ -5,5 +5,12 @@
     "target": "rozard-labs/packer1",
     "workflow": "make.yml",
     "started_at": "2026-12-06T19:44:47Z"
+  },
+  {
+    "org": "rozard-labs",
+    "repo": "packer2",
+    "target": "rozard-labs/packer2",
+    "workflow": "make.yml",
+    "started_at": "2026-12-06T19:45:30Z"
   }
 ]
