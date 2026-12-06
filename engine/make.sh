@@ -88,7 +88,7 @@ fi
 
 if [[ 'aur' == $packs_mode ]]||[[ 'aur-bin' == $packs_mode ]];then
 
-	if [[ -n $(yay -Si --aur "$PKG" 2>/dev/null) ]]; then
+	if [[ -n $(yay -Si --aur "$test_pack" 2>/dev/null) ]]; then
 		pack_stat=true;
 		echo $test_pack;
 	fi
