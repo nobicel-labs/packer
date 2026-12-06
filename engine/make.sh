@@ -80,10 +80,9 @@ echo $packs_repo
 
 # check local package version 
 pack_vers="";
-if gh release list -R rozard-labs/posture &> /dev/null;then
-	echo 'have remove version';
+if gh release list -R rozard-labs/posture --limit 1 2>/dev/null | grep -q .; then
+    echo 'release version found'
 fi
-
 
 # check sources
 if [[ 'core' == $packs_mode ]];then
