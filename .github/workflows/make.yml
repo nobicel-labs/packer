@@ -1,111 +1,42 @@
-name: Package Compilers
+name: Make Package
 
 on:
   workflow_dispatch:
     inputs:
-      force_build:
-        description: "Force build even if release version matches upstream"
-        type: boolean
-        default: false
-
-permissions:
-  contents: write
+      repo:
+        description: "Package repository name"
+        required: true
+        type: string
+      target:
+        description: "Target repository (owner/repo)"
+        required: true
+        type: string
 
 jobs:
-  pool-repos:
+  build:
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel
       options: --user root
-    outputs:
-      should_build: ${{ steps.check.outputs.should_build }}
+    env:
+      GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
+      TARGET_REPO: ${{ inputs.target }}
+      SOURCE_REPO_NAME: ${{ inputs.repo }}
     steps:
-      - name: checkout repository
+      - name: Checkout repository
         uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      
-      - name: reclaim disk space
-        run: |
-          # Remove pre-installed SDKs and toolchains to ensure sufficient workspace for kernel compilation
-          rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android || true
 
-      - name: prepare system dependencies
-        run: |
-          # Synchronize package databases and upgrade base system
-          pacman -Syu --noconfirm
-
-          # Install required toolchain, GitHub CLI, compression utilities, and kernel build dependencies
-          pacman -S --noconfirm git github-cli jq unzip
-
-      - name: prepare unprivileged user
-        run: |
-          # Create dedicated non-root user as required by Arch Linux's makepkg
-          useradd -m builder
-          echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
-
-      - name: prepare package build
-        id: check
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
-          TARGET_REPO: ${{ github.repository }}
-          FORCE_BUILD: ${{ inputs.force_build }}
-        run: |
-          bash engine/make.sh 
-
-      - name: trigger task management workflow
-        if: success()
-        env:
-          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
-          PACKER_REPO: ${{ github.repository }}
-          TARGET_BRANCH: ${{ github.ref_name }}
-          TASK_WORKFLOW: "task.yml"
+      - name: Setup container dependencies & builder user
         run: |
           set -euo pipefail
-          trap 'echo "Step [trigger task management workflow] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Syu --noconfirm github-cli jq git sudo
+          useradd -m builder || true
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
 
-          echo "=== Triggering ${TASK_WORKFLOW} on ${PACKER_REPO} (ref: ${TARGET_BRANCH}) ==="
-          gh workflow run "$TASK_WORKFLOW" -R "$PACKER_REPO" --ref "$TARGET_BRANCH"
-
-      - name: notify telegram on failure
-        if: failure()
-        env:
-          TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
-          TELE_GROUP: ${{ secrets.ROOT_CHATS }}
-          ACTION_NAME: ${{ github.workflow }}
-          ORG: ${{ github.repository_owner }}
-          REPO_NAME: ${{ github.repository }}
-          BRANCH_NAME: ${{ github.ref_name }}
-          RUN_ID: ${{ github.run_id }}
-          SERVER_URL: ${{ github.server_url }}
+      - name: Run make engine
         run: |
-          set -euo pipefail
-
-          if [ -z "${TELE_TOKEN:-}" ] || [ -z "${TELE_GROUP:-}" ]; then
-            echo "Telegram secrets not set; skipping error notification."
-            exit 0
-          fi
-
-          step_name="Unknown step"
-          if [ -s /tmp/boot_step.name ]; then
-            step_name=$(< /tmp/boot_step.name)
-          fi
-
-          error_detail="Unknown error (check workflow logs)"
-          if [ -s /tmp/boot_error.log ]; then
-            error_detail=$(tail -c 800 /tmp/boot_error.log)
-          fi
-
-          run_url="${SERVER_URL}/${REPO_NAME}/actions/runs/${RUN_ID}"
-          message=$(printf "REBUILD REPOSITORY FAILED\n\nAction: %s\nStep: %s\nOrganization: %s\nRepository: %s\nBranch: %s\nError: %s\nRun: %s\n" \
-            "$ACTION_NAME" "$step_name" "$ORG" "$REPO_NAME" "$BRANCH_NAME" "$error_detail" "$run_url")
-
-          curl -fsSL \
-            --retry 3 \
-            --retry-delay 2 \
-            --retry-all-errors \
-            --max-time 15 \
-            -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${TELE_GROUP}" \
-            --data-urlencode "text=${message}" >/dev/null
+          chmod +x engine/make.sh
+          ./engine/make.sh
