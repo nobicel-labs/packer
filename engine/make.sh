@@ -51,11 +51,18 @@ local_vers=$(gh release view -R "$local_repo" --json tagName -q .tagName 2>/dev/
 echo "$local_vers"
 
 echo "prep step 3"
+encoded_make=$(gh api "repos/${local_repo}/contents/configs/make.json" --jq '.content // empty' 2>/dev/null || true)
+
+if [[ -z "$encoded_make" ]]; then
+  echo "[ERROR] configs/make.json not found or empty in repository: ${local_repo}" >&2
+  exit 1
+fi
+
 local_make=$(
-	gh api "repos/${local_repo}/contents/configs/make.json" --jq '.content // empty' \
-		| tr -d '\n' \
-		| base64 -d \
-		| jq -ec .
+  printf '%s' "$encoded_make" \
+    | tr -d '\n' \
+    | base64 -d \
+    | jq -ec .
 )
 
 echo "prep step 4"
