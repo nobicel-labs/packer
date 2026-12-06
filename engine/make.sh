@@ -33,7 +33,8 @@ read_repo_stat() {
 	')
 
 	if [[ -z "${value}" ]]; then
-		empty
+		echo "Read repo stat value is empty"
+		exit 1
 	fi
 
 	printf '%s\n' "${value}"
@@ -78,7 +79,7 @@ echo $packs_repo
 
 
 # check local package version 
-pack_vers=$(empty);
+pack_vers="";
 if gh release list -R rozard-labs/posture &> /dev/null;then
 	echo 'have remove version';
 fi
