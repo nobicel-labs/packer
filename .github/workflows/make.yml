@@ -51,7 +51,7 @@ jobs:
 
       - name: prepare aur installer
         run: |
-          su - builder -c "git clone https://archlinux.org && cd yay-bin && makepkg -si --noconfirm"
+          su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
           rm -rf /home/builder/yay-bin
 
       - name: prepare package build
