@@ -1,4 +1,4 @@
-name: Pools Core Package
+name: Pool Core Package
 
 on:
   workflow_dispatch:
