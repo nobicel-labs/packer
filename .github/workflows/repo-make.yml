@@ -114,18 +114,22 @@ jobs:
           set -euo pipefail
 
           gh repo list "$ORG" --no-archived --limit 1000 --json name --jq '.[].name' | sort -u > /tmp/org_repos.txt
-          echo "Total repo aktif di organisasi $ORG:$(wc -l < /tmp/org_repos.txt)"
+          echo "Total repo aktif di organisasi $ORG: $(wc -l < /tmp/org_repos.txt)"
 
           COUNT=0
           while IFS=: read -r pkg ver; do
-            [[ -z "$pkg" \vert{}\vert{} -z "$ver" ]] && continue
-
-            if [[ "$LIMIT" =~ ^[0-9]+$ ]] && [[ "$LIMIT" -gt 0 ]] && [[ "$COUNT" -ge "$LIMIT" ]]; then
-              echo "Mencapai batas jumlah paket ($LIMIT). Berhenti."
-              break
+            if [[ -z "$pkg" || -z "$ver" ]]; then
+              continue
             fi
 
-            echo "=== Memproses: $ORG/$pkg (versi core:$ver) ==="
+            if [[ "$LIMIT" =~ ^[0-9]+$ ]]; then
+              if [[ "$LIMIT" -gt 0 && "$COUNT" -ge "$LIMIT" ]]; then
+                echo "Mencapai batas jumlah paket ($LIMIT). Berhenti."
+                break
+              fi
+            fi
+
+            echo "=== Memproses: $ORG/$pkg (versi core: $ver) ==="
 
             if grep -qx "$pkg" /tmp/org_repos.txt; then
               echo "Repo $ORG/$pkg sudah ada di organisasi."
@@ -137,3 +141,20 @@ jobs:
                   --"$VISIBILITY" \
                   --description "Arch Linux core package: $pkg"
                 echo "$pkg" >> /tmp/org_repos.txt
+                sleep 5
+              else
+                echo "Repo $ORG/$pkg belum ada dan create_missing=false, melewati..."
+                continue
+              fi
+            fi
+
+            echo "Memicu workflow update-readme.yml di $ORG/$pkg..."
+            gh workflow run update-readme.yml --repo "$ORG/$pkg" -f version="$ver" 2>/dev/null \
+              || gh workflow run update-readme.yml --repo "$ORG/$pkg" \
+              || echo "Gagal memicu workflow pada $pkg"
+
+            COUNT=$((COUNT + 1))
+            sleep 3
+          done < core-packages.txt
+
+          rm -rf /tmp/core.db.tar.gz /tmp/org_repos.txt workdir
