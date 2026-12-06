@@ -6,9 +6,7 @@
     "source": {
         "name": "0ad",
         "type": "extra",
-        "repo": "https://gitlab.archlinux.org/archlinux/packaging/packages/0ad",
-        "file": "",
-        "sign": ""
+        "link": "https://gitlab.archlinux.org/archlinux/packaging/packages/0ad"
     },
     "publish": {
         "group": "core, extra",

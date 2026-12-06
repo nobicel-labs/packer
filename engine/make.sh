@@ -73,29 +73,41 @@ echo "prep step 6"
 packs_mode=$(read_repo_stat "$local_make" "mode")
 echo $packs_mode
 
+echo "prep step 6"
+packs_link=$(read_repo_stat "$local_make" "link")
+echo $packs_link
+
+
 
 # check sources
-pack_stat='';
-test_pack=$(read_repo_make '.source.name')
-
 if [[ 'main' == $packs_mode ]];then
 
-	if [[ -n $(pacman -Si "${test_pack}" 2> /dev/null) ]]; then
-    	pack_stat=true;
-		echo $test_pack;
+	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
+    	echo "package not found";
+		exit 0;
 	fi
+
+	mkdir -p ./work
+	pacman -Swdd --noconfirm --cachedir ./work ${packs_name}
 fi
+
 
 if [[ 'aur' == $packs_mode ]]||[[ 'aur-bin' == $packs_mode ]];then
 
-	if [[ -n $(yay -Si --aur "$test_pack" 2>/dev/null) ]]; then
-		pack_stat=true;
-		echo $test_pack;
+	su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
+	rm -rf /home/builder/yay-bin
+
+	if [[ -z $(yay -Si --aur "$packs_name" 2>/dev/null) ]]; then
+		return 0
 	fi
 
-	if [[ 'aur' == $packs_mode ]];then 
-		su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
-        rm -rf /home/builder/yay-bin
+	mkdir -p ./work
+	su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git ./work/"
+
+	if [[ 'aur' == $packs_mode ]];then
+		packs_kind="make"
 	fi
+
+	ls ./work	
 fi
 
