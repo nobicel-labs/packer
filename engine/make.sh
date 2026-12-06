@@ -74,8 +74,8 @@ packs_mode=$(read_repo_stat "$local_make" "mode")
 echo $packs_mode
 
 echo "prep step 6"
-packs_link=$(read_repo_stat "$local_make" "link")
-echo $packs_link
+packs_repo=$(read_repo_stat "$local_make" "repo")
+echo $packs_repo
 
 
 # check sources
@@ -122,17 +122,32 @@ fi
 if [[ 'source' == $packs_mode ]];then
 
 	echo "prep step 7.1"
-	if [[ -z $packs_link ]];then
-		echo "error: link is empty";
-		exit 0;
-	fi
+	gh repo view "$TARGET_REPO" >/dev/null 2>&1
 
-	echo "prep step 7.2"
+	if [ $? -eq 0 ]; then
 
-	if git ls-remote -q "$packs_link" >/dev/null 2>&1; then
-		git clone "$packs_link" "/home/builder/$packs_name"
+		echo "prep step 7.2"
+   		gh repo clone "$packs_repo" "/home/builder/$packs_name"
 		ls "/home/builder/$packs_name"
-  	fi
+	fi
+fi
+
+
+if [[ 'appimage' == $packs_mode ]];then
+
+	echo "prep step 7.1"
+	gh repo view "$packs_repo" >/dev/null 2>&1
+
+	if [ $? -eq 0 ]; then
+
+		echo "prep step 7.2"
+		mkdir -p "/home/builder/$packs_name"
+		gh release download --repo "$packs_repo" --pattern "*.AppImage" --dir "/home/builder/$packs_name"
+
+		if [ $? -eq 0 ]; then
+			ls -lh "/home/builder/$packs_name"/*.AppImage
+		fi
+	if
 fi
 
 
