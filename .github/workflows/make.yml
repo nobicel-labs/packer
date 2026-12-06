@@ -44,6 +44,16 @@ jobs:
           useradd -m builder
           echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 
+          su - builder -c "git clone https://archlinux.org && cd yay-bin && makepkg -si --noconfirm"
+
+          # 4. Bersihkan cache build
+          rm -rf /home/builder/yay-bin
+
+      - name: prepare aur installer
+        run: |
+          su - builder -c "git clone https://archlinux.org && cd yay-bin && makepkg -si --noconfirm"
+          rm -rf /home/builder/yay-bin
+
       - name: prepare package build
         id: check
         shell: bash
@@ -53,7 +63,7 @@ jobs:
           FORCE_BUILD: ${{ inputs.force_build }}
         run: |
           bash engine/make.sh 
-          
+
       - name: notify telegram on failure
         if: failure()
         env:

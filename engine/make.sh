@@ -76,19 +76,21 @@ echo $packs_mode
 
 # check sources
 pack_stat='';
+test_pack=$(read_repo_make '.source.name')
 
 if [[ 'main' == $packs_mode ]];then
 
-
-	test_pack=$(read_repo_make '.source.name')
-	echo $test_pack;
-
 	if [[ -n $(pacman -Si "${test_pack}" 2> /dev/null) ]]; then
     	pack_stat=true;
+		echo $test_pack;
 	fi
 fi
 
-if [[ ! -z $pack_stat ]];then
-	echo $pack_stat;
+if [[ 'aur' == $packs_mode ]]||[[ 'aur-bin' == $packs_mode ]];then
+
+	if [[ -n $(yay -Si --aur "$PKG" 2>/dev/null) ]]; then
+		pack_stat=true;
+		echo $test_pack;
+	fi
 fi
 
