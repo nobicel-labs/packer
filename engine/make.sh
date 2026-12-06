@@ -77,6 +77,10 @@ echo "prep step 7"
 packs_repo=$(read_repo_stat "$local_make" "repo")
 echo $packs_repo
 
+echo "prep step 8"
+packs_dirs="/tmp/builder/$packs_name"
+
+
 # end step when condition doest meet.
 skip_step=false;
 eror_step=false;
@@ -138,16 +142,10 @@ if [[ $packs_kind == "aur" ]];then
 		echo "[ERROR] Failed build, target directory not found or empty" >&2
 		exit 1
 	fi
-
-	echo "prep step 9.6"
-	ls -la /home/builder/$packs_name
-	packs_dirs="/home/builder/$packs_name"
 fi
 
 
 if [[ $packs_kind == "core" ]];then
-
-	packs_dirs="/home/builder/$packs_name"
 
 	echo "prep step 9.1 -- core downlaod "
 	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
@@ -155,12 +153,7 @@ if [[ $packs_kind == "core" ]];then
 		exit ;
 	fi
 
-	dest_dir="/home/builder/${packs_name}"
-  	mkdir -p "$packs_dirs"
-  	chown -R alpm:alpm "$packs_dirs"
-
 	pacman -Swdd --noconfirm --cachedir "$dest_dir" "${packs_name}"
-	chown -R builder:builder "$dest_dir"
 
 	echo "prep step 9.2"
 	# validate source directory is exist 
@@ -178,8 +171,6 @@ fi
 if [[ $packs_kind == "source" ]];then
 
 	if gh repo view "$packs_repo" >/dev/null 2>&1; then
-
-		packs_dirs="/home/builder/$packs_name"
 
 		# clone repository and retrive souce code 
 		echo "prep step 9.1"
@@ -204,13 +195,9 @@ if [[ $packs_kind == "appimage" ]];then
 
 	if gh repo view "$packs_repo" >/dev/null 2>&1; then
 
-		packs_dirs="/home/builder/$packs_name"
-
-
 		# create target build
 		echo "prep step 9.1"
 		mkdir -p "$packs_dirs"
-
 
 		# check release before download
 		echo "prep step 9.2"
