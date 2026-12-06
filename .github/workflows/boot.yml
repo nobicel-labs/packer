@@ -29,7 +29,7 @@ jobs:
         id: scan
         env:
           ORG: ${{ github.repository_owner }}
-          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
+          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
         run: |
           set -euo pipefail
           trap 'echo "Step [check across organization repos] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
@@ -87,9 +87,9 @@ jobs:
       - name: notify telegram after repo scan
         if: success()
         env:
-          TELE_TOKEN: ${{ secrets.TELE_TOKEN }}
-          TELE_GROUP: ${{ secrets.TELE_GROUP }}
-          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
+          TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
+          TELE_GROUP: ${{ secrets.TEAM_CHATS }}
+          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
           ORG: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
@@ -117,7 +117,7 @@ jobs:
       - name: trigger task management workflow
         if: success()
         env:
-          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
+          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
           PACKER_REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
           TASK_WORKFLOW: "task.yml"
@@ -131,7 +131,7 @@ jobs:
       - name: notify telegram on failure
         if: failure()
         env:
-          TELE_TOKEN: ${{ secrets.ROOT_TOKEN }}
+          TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
           TELE_GROUP: ${{ secrets.ROOT_CHATS }}
           ACTION_NAME: ${{ github.workflow }}
           ORG: ${{ github.repository_owner }}

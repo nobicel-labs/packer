@@ -85,8 +85,8 @@ jobs:
       - name: notify rebuild is successfull 
         if: steps.read_pool.outputs.has_task == 'false'
         env:
-          TELE_TOKEN: ${{ secrets.ROOT_TOKEN }}
-          TELE_GROUP: ${{ secrets.ROOT_CHATS }}
+          TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
+          TELE_GROUP: ${{ secrets.TEAM_CHATS }}
           ACTION_NAME: ${{ github.workflow }}
           ORG: ${{ github.repository_owner }}
           REPO_NAME: ${{ github.repository }}
@@ -206,7 +206,7 @@ jobs:
       - name: trigger make workflow
         if: steps.read_pool.outputs.has_task == 'true'
         env:
-          GH_TOKEN: ${{ secrets.PACK_TOKEN }}
+          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
           PACKER_REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
           MAKE_WORKFLOW: "make.yml"
@@ -227,7 +227,7 @@ jobs:
       - name: notify telegram on failure
         if: failure()
         env:
-          TELE_TOKEN: ${{ secrets.ROOT_TOKEN }}
+          TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
           TELE_GROUP: ${{ secrets.ROOT_CHATS }}
           ACTION_NAME: ${{ github.workflow }}
           ORG: ${{ github.repository_owner }}
