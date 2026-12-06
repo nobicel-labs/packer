@@ -135,6 +135,7 @@ fi
 
 if [[ 'appimage' == $packs_mode ]];then
 
+	echo "prep appimage"
 	echo "prep step 7.1"
 	gh repo view "$packs_repo" >/dev/null 2>&1
 
@@ -142,6 +143,7 @@ if [[ 'appimage' == $packs_mode ]];then
 
 		echo "prep step 7.2"
 		mkdir -p "/home/builder/$packs_name"
+
 		gh release download --repo "$packs_repo" --pattern "*.AppImage" --dir "/home/builder/$packs_name"
 
 		if [ $? -eq 0 ]; then
