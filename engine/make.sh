@@ -73,7 +73,7 @@ echo "prep step 6"
 packs_mode=$(read_repo_stat "$local_make" "mode")
 echo $packs_mode
 
-echo "prep step 6"
+echo "prep step 7"
 packs_repo=$(read_repo_stat "$local_make" "repo")
 echo $packs_repo
 
@@ -83,55 +83,62 @@ eror_step=false;
 
 
 # check local package version 
+echo "prep step 8"
 pack_vers="";
-if gh release list -R rozard-labs/posture --limit 1 2>/dev/null | grep -q .; then
-    echo "[INFO] Target directory does not have release yet."
+if ! gh release list -R rozard-labs/posture --limit 1 2>/dev/null | grep -q .; then
+    echo "[INFO] Target repository does not have a release yet."
 fi
 
+echo "prep step 8"
 if [[ ! -z $pack_vers ]];then
 
-	if [[ 'aur' == $packs_mode ]];then
-
+	if [[ 'aur' -eq $packs_mode ]];then
+		echo 'version aur'
 	fi
 
-	if [[ 'core' == $packs_mode ]];then
+	if [[ 'core' -eq $packs_mode ]];then
 
+		echo 'version core'
 	fi
 
-	if [[ 'source' == $packs_mode ]];then
+	if [[ 'source' -eq $packs_mode ]];then
 
+		echo 'version source'
 	fi
 
-	if [[ 'appimage' == $packs_mode ]];then
+	if [[ 'appimage' -eq $packs_mode ]];then
 
+		echo 'version appimage'
 	fi
 fi
+
 
 
 # check sources
+echo "prep step 9"
 packs_dirs="";
 if [[ 'aur' == $packs_kind ]];then
 
-	echo "prep step 7.1"
+	echo "prep step 9.1"
 	su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
 	rm -rf /home/builder/yay-bin
 
-	echo "prep step 7.3"
+	echo "prep step 9.3"
 	if [[ -z $(yay -Si --aur "$packs_name" 2>/dev/null) ]]; then
 		echo "error: package not found on remote resources" >&2
 		exit 1
 	fi
 
-	echo "prep step 7.4"
+	echo "prep step 9.4"
 	su - builder -c "yay -G $packs_name"
 
-	echo "prep step 7.5"
+	echo "prep step 9.5"
 	if [[ ! -d /home/builder/$packs_name ]];then
 		echo "error: package not found at local storage" >&2
 		exit 1
 	fi
 
-	echo "prep step 7.6"
+	echo "prep step 9.6"
 	ls -la /home/builder/$packs_name
 	packs_dirs="/home/builder/$packs_name"
 fi
@@ -139,7 +146,7 @@ fi
 
 if [[ 'core' == $packs_kind ]];then
 
-	echo "prep step 7.1"
+	echo "prep step 9.1"
 	if [[ -z $(pacman -Si "${packs_name}" 2> /dev/null) ]]; then
     	echo "package not found" >&2
 		exit ;
@@ -147,7 +154,7 @@ if [[ 'core' == $packs_kind ]];then
 
 	pacman -Swdd --noconfirm --cachedir /home/builder/ ${packs_name}
 
-	echo "prep step 7.2"
+	echo "prep step 9.2"
 	ls -la /home/builder/$packs_name
 	packs_dirs="/home/builder/$packs_name"
 
@@ -164,7 +171,7 @@ if [[ 'source' == $packs_kind ]];then
 
 
 		# clone repository and retrive souce code 
-		echo "prep step 7.1"
+		echo "prep step 9.1"
 
 		if [[ "make" -eq $pack_mode  ]];then
    			gh repo clone "$packs_repo" "$packs_dirs"
@@ -172,7 +179,7 @@ if [[ 'source' == $packs_kind ]];then
 		fi
 
 		# validate source directory is exist 
-		echo "prep step 7.3"
+		echo "prep step 9.3"
 
 		if [[ -d $( ls "$packs_dirs" ) ]];then
 			echo "[ERROR] Failed build, target directory not found" >&2
@@ -190,26 +197,26 @@ if [[ 'appimage' == $packs_kind ]];then
 
 
 		# create target build
-		echo "prep step 7.1"
+		echo "prep step 9.1"
 		mkdir -p "$packs_dirs"
 
 
 		# check release before download
-		echo "prep step 7.2"
+		echo "prep step 9.2"
 
 		if gh release download --repo "$packs_repo" --pattern "*.AppImage" --dir "$packs_dirs"; then
 
 			$files=( "$packs_dirs"/*.AppImage )
 
 			# hapus file kedua dan seterusnya jika jumlahnya lebih dari 1
-			echo "prep step 7.2"
+			echo "prep step 9.2"
 
 			if [ "${#files[@]}" -gt 1 ]; then
 				rm -f "${files[@]:1}"
 			fi
 
 			# validate source directory is exist 
-			echo "prep step 7.3"
+			echo "prep step 9.3"
 
 			if [[ -f $files ]];then
 				echo "[ERROR] Failed build, file appimage not found" >&2
