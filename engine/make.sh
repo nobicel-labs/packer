@@ -56,6 +56,11 @@ local_make=$(
     | jq -ec .
 )
 
+read_repo_make() {
+	local field="$1"
+	printf '%s' "$local_make" | jq -r $field
+}
+
 echo "prep step 4"
 packs_name=$(read_repo_stat "$local_make" "name")
 echo $packs_name
@@ -75,7 +80,8 @@ pack_stat='';
 if [[ 'main' == $packs_mode ]];then
 
 
-	test_pack=$(jq -r '.source.name' "$local_make")
+	test_pack=$(read_repo_make '.source.name')
+	echo $test_pack;
 
 	if [[ -n $(pacman -Si "${test_pack}" 2> /dev/null) ]]; then
     	pack_stat=true;
