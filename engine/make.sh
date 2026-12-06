@@ -103,7 +103,7 @@ if [[ 'aur' == $packs_mode ]];then
 	fi
 
 	echo "prep step 7.4"
-	su - builder -c "yay -G yay-bin"
+	su - builder -c "yay -G $packs_name"
 fi
 
 echo "prep step 7.5"
