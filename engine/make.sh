@@ -226,14 +226,14 @@ fi
 
 
 # build sources
-if [[ 'make' == $packs_mode ]];then
-
+if [[ "make" == "$packs_mode" ]]; then
+  echo "[BUILD] make mode"
 fi
 
-if [[ 'pack' == $packs_mode ]];then
-
+if [[ "pack" == "$packs_mode" ]]; then
+  echo "[BUILD] pack mode"
 fi
 
-if [[ 'sync' == $packs_mode ]];then
-
+if [[ "sync" == "$packs_mode" ]]; then
+  echo "[BUILD] sync mode"
 fi
