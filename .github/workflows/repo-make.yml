@@ -22,7 +22,7 @@ on:
       create_missing:
         description: 'Buat repository baru dari template jika belum ada di organisasi'
         required: true
-        default: false
+        default: true
         type: boolean
       limit:
         description: 'Batas jumlah paket yang diproses (0 = semua paket)'
@@ -113,6 +113,8 @@ jobs:
         run: |
           set -euo pipefail
 
+          echo "CREATE_MISSING=${CREATE_MISSING} | LIMIT=${LIMIT} | ORG=${ORG} | TEMPLATE=${TEMPLATE}"
+
           gh repo list "$ORG" --no-archived --limit 1000 --json name --jq '.[].name' | sort -u > /tmp/org_repos.txt
           echo "Total repo aktif di organisasi $ORG: $(wc -l < /tmp/org_repos.txt)"
 
@@ -140,6 +142,7 @@ jobs:
                   --template "$TEMPLATE" \
                   --"$VISIBILITY" \
                   --description "Arch Linux core package: $pkg"
+                echo "Berhasil membuat repo $ORG/$pkg"
                 echo "$pkg" >> /tmp/org_repos.txt
                 sleep 5
               else
