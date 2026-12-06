@@ -130,8 +130,8 @@ if [[ 'source' == $packs_mode ]];then
 	echo "prep step 7.2"
 
 	if git ls-remote -q "$packs_link" >/dev/null 2>&1; then
-		git clone "$packs_link" "/home/builder/$pack_name"
-		ls "/home/builder/$pack_name"
+		git clone "$packs_link" "/home/builder/$packs_name"
+		ls "/home/builder/$packs_name"
   	fi
 fi
 
