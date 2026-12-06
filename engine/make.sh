@@ -119,7 +119,7 @@ if [[ 'aur' == $packs_mode ]];then
 fi
 
 
-if [[ 'appimage' == $packs_mode ]];then
+if [[ 'appimage' == $packs_kind ]];then
 
 	echo "prep appimage"
 	echo "prep step 7.1"
