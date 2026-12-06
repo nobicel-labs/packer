@@ -103,7 +103,7 @@ if [[ 'aur' == $packs_mode ]];then
 	fi
 
 	echo "prep step 7.4"
-	su - builder -c "git clone https://aur.archlinux.org/${packs_name}.git"
+	su - builder -c "yay -G yay-bin"
 fi
 
 echo "prep step 7.5"
