@@ -48,7 +48,7 @@ jobs:
         id: check
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
           TARGET_REPO: ${{ github.repository }}
           FORCE_BUILD: ${{ inputs.force_build }}
         run: |
