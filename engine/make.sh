@@ -158,7 +158,6 @@ if [[ $packs_kind == "core" ]];then
 	ls -la /home/builder/$packs_name
 	packs_dirs="/home/builder/$packs_name"
 
-	if [[ "pack" -eq   ]]
 	packs_mode="pack";
 fi
 
