@@ -221,7 +221,7 @@ if [[ 'appimage' == $packs_kind ]];then
 	fi
 fi
 
-
+# validation source
 if [[ -z $packs_dirs ]];then
 	echo "[ERROR] Build package directory not found or empty" >&2
 	exit 1;
@@ -229,7 +229,6 @@ fi
 
 
 # build sources
-
 if [[ 'make' == $packs_mode ]];then
 
 fi

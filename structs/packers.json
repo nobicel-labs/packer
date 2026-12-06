@@ -1,13 +1,13 @@
 {
-    "name": "float-lyrics",
+    "name": "app-name",
     "kind": "aur, core, source, appimage",
     "mode": "make, pack, sync",
     "desc": "app description",
-    "repo": "jasonnn404/FloatLyrics",
+    "repo": "githubuser/githubrepo",
     "publish": {
         "group": "extra",
-        "rename": "gogol",
-        "distro": "radova",
+        "rename": "rename-app",
+        "distro": "raven",
         "enabled": true,
         "hosting": "self"
     },
