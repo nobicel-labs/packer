@@ -244,10 +244,8 @@ if [[ "pack" == "$packs_mode" ]]; then
   echo "[BUILD] pack mode"
 fi
 
-
 if [[ "sync" == "$packs_mode" ]]; then
-
-
+	echo "[BUILD] just by pass build mode"
 fi
 
 
