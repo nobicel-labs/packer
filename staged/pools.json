@@ -1,4 +1,6 @@
 {
   "org": "rozard-labs",
-  "repos": []
+  "repos": [
+    "posture"
+  ]
 }
