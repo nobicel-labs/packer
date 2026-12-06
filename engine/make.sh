@@ -124,9 +124,9 @@ if [[ $packs_kind == "aur" ]];then
 	rm -rf /home/builder/yay-bin
 
 	echo "prep step 9.3"
-	if [[ -z $(yay -Si --aur "$packs_name" 2>/dev/null) ]]; then
-		echo "error: package not found on remote resources" >&2
-		exit 1
+	if [[ -z $(su - builder -c "yay -Si --aur \"$packs_name\" 2>/dev/null") ]]; then
+	echo "error: package not found on remote resources" >&2
+	exit 1
 	fi
 
 	echo "prep step 9.4"
