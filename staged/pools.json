@@ -1,6 +1,7 @@
 {
   "org": "radova-packs",
   "repos": [
+    "posture",
     "noctalia",
     "gtk3",
     "gtk4",
