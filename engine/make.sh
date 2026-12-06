@@ -119,20 +119,6 @@ if [[ 'aur' == $packs_mode ]];then
 fi
 
 
-if [[ 'source' == $packs_mode ]];then
-
-	echo "prep step 7.1"
-	gh repo view "$TARGET_REPO" >/dev/null 2>&1
-
-	if [ $? -eq 0 ]; then
-
-		echo "prep step 7.2"
-   		gh repo clone "$packs_repo" "/home/builder/$packs_name"
-		ls "/home/builder/$packs_name"
-	fi
-fi
-
-
 if [[ 'appimage' == $packs_mode ]];then
 
 	echo "prep appimage"
@@ -145,8 +131,24 @@ if [[ 'appimage' == $packs_mode ]];then
 
 		if gh release download --repo "$packs_repo" --pattern "*.AppImage" --dir "/home/builder/$packs_name"; then
 			ls -lh "/home/builder/$packs_name"/*.AppImage
+			packs_mode="pack";
 		fi
 	fi
 fi
+
+
+if [[ 'source' == $packs_mode ]];then
+
+	echo "prep step 7.1"
+	if gh repo view "$packs_repo" >/dev/null 2>&1; then
+
+		echo "prep step 7.2"
+   		gh repo clone "$packs_repo" "/home/builder/$packs_name"
+		ls "/home/builder/$packs_name"
+	fi
+fi
+
+
+
 
 
