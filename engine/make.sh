@@ -92,5 +92,10 @@ if [[ 'aur' == $packs_mode ]]||[[ 'aur-bin' == $packs_mode ]];then
 		pack_stat=true;
 		echo $test_pack;
 	fi
+
+	if [[ 'aur' == $packs_mode ]];then 
+		su - builder -c "git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm"
+        rm -rf /home/builder/yay-bin
+	fi
 fi
 
