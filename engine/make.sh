@@ -153,7 +153,8 @@ if [[ $packs_kind == "core" ]];then
 		exit ;
 	fi
 
-	pacman -Swdd --noconfirm --cachedir "$dest_dir" "${packs_name}"
+	mkdir -p "$packs_dirs"
+	pacman -Swdd --noconfirm --cachedir "$packs_dirs" "${packs_name}"
 
 	echo "prep step 9.2"
 	# validate source directory is exist 
