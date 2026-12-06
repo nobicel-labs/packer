@@ -3,8 +3,19 @@ name: Package Compilers
 on:
   workflow_dispatch:
     inputs:
+      target_repo:
+        description: "Target repository (owner/repo)"
+        required: false
+        type: string
+        default: ""
+      repo_name:
+        description: "Target repository short name"
+        required: false
+        type: string
+        default: ""
       force_build:
         description: "Force build even if release version matches upstream"
+        required: false
         type: boolean
         default: false
 
@@ -12,46 +23,86 @@ permissions:
   contents: write
 
 jobs:
-  pool-repos:
+  build-package:
     runs-on: ubuntu-latest
-    outputs:
-      should_build: ${{ steps.check.outputs.should_build }}
+    container:
+      image: archlinux:base-devel
+      options: --user root
     steps:
-      - name: Checkout repository
+      - name: checkout repository
         uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - name: Check metadata and version
+      - name: prepare system dependencies
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "%s" "prepare system dependencies" > /tmp/boot_step.name; echo "Step [prepare system dependencies] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
+
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm git github-cli jq unzip sudo
+
+      - name: prepare unprivileged user
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "%s" "prepare unprivileged user" > /tmp/boot_step.name; echo "Step [prepare unprivileged user] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
+
+          useradd -m builder || true
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+
+      - name: prepare package build
         id: check
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
+          TARGET_REPO: ${{ inputs.target_repo || github.repository }}
+          REPO_NAME: ${{ inputs.repo_name }}
           FORCE_BUILD: ${{ inputs.force_build }}
         run: |
-          bash auxilery/make.sh meta
-          bash auxilery/make.sh version
+          set -Eeuo pipefail
+          trap 'printf "%s" "prepare package build" > /tmp/boot_step.name; echo "Step [prepare package build] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
 
-      - name: Run pipeline
-        if: steps.check.outputs.should_build == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash auxilery/make.sh run
+          bash engine/make.sh
 
-      - name: Publish release
-        if: steps.check.outputs.should_build == 'true' && steps.check.outputs.publish_enabled == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_REPO: ${{ github.repository }}
-        run: bash auxilery/make.sh publish
-
-      - name: Notify Telegram on failure
+      - name: notify telegram on failure
         if: failure()
-        shell: bash
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: bash auxilery/make.sh notify-error
+          TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
+          TELE_GROUP: ${{ secrets.ROOT_CHATS }}
+          ACTION_NAME: ${{ github.workflow }}
+          ORG: ${{ github.repository_owner }}
+          REPO_NAME: ${{ inputs.target_repo || github.repository }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${TELE_TOKEN:-}" || -z "${TELE_GROUP:-}" ]]; then
+            echo "Telegram secrets not set; skipping error notification."
+            exit 0
+          fi
+
+          step_name="Unknown step"
+          if [[ -s /tmp/boot_step.name ]]; then
+            step_name=$(< /tmp/boot_step.name)
+          fi
+
+          error_detail="Unknown error (check workflow logs)"
+          if [[ -s /tmp/boot_error.log ]]; then
+            error_detail=$(tail -c 800 /tmp/boot_error.log)
+          fi
+
+          run_url="${SERVER_URL}/${{ github.repository }}/actions/runs/${RUN_ID}"
+          message=$(printf "REBUILD REPOSITORY FAILED\n\nAction: %s\nStep: %s\nOrganization: %s\nRepository: %s\nBranch: %s\nError: %s\nRun: %s\n" \
+            "$ACTION_NAME" "$step_name" "$ORG" "$REPO_NAME" "$BRANCH_NAME" "$error_detail" "$run_url")
+
+          curl -fsSL \
+            --retry 3 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            --max-time 15 \
+            -X POST "https://api.telegram.org/bot${TELE_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELE_GROUP}" \
+            --data-urlencode "text=${message}" >/dev/null

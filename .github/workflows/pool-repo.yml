@@ -1,0 +1,30 @@
+name: Pool Package Names
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - engine/pool/pool-pack-name.sh
+
+jobs:
+  pool:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync & run script
+        shell: bash
+        run: |
+          set -euo pipefail
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm
+          source engine/pool/pool-pack-name.sh
+
+      - name: Upload package lists
+        uses: actions/upload-artifact@v4
+        with:
+          name: pool-pack
+          path: .git/pack/*.txt
