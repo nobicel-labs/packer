@@ -19,10 +19,19 @@ on:
         options:
           - public
           - private
+      create_missing:
+        description: 'Buat repository baru dari template jika belum ada di organisasi'
+        required: true
+        default: false
+        type: boolean
       limit:
-        description: 'Batas jumlah paket untuk testing (0 = semua paket)'
+        description: 'Batas jumlah paket yang diproses (0 = semua paket)'
         required: true
         default: '5'
+
+permissions:
+  contents: read
+  actions: write
 
 jobs:
   sync-repos:
@@ -30,55 +39,101 @@ jobs:
     steps:
       - name: Ambil daftar paket core Arch Linux
         run: |
-          curl -fsSL https://pkgbuild.com | \
-            tar -tzf - | \
-            grep '/desc$' | \
-            sed -E 's/-[0-9].*//' | \
-            sort -u > core-packages.txt
+          set -euo pipefail
+          mkdir -p workdir
 
-          TOTAL=$(wc -l < core-packages.txt)
-          echo "Total paket ditemukan: $TOTAL"
-          if [ "$TOTAL" -eq 0 ]; then
-            echo "Error: Daftar paket kosong!"
+          mirrors=(
+            "https://geo.mirror.pkgbuild.com/core/os/x86_64/core.db.tar.gz"
+            "https://mirror.rackspace.com/archlinux/core/os/x86_64/core.db.tar.gz"
+            "https://archlinux.mirror.wearetriple.com/core/os/x86_64/core.db.tar.gz"
+            "https://america.mirror.pkgbuild.com/core/os/x86_64/core.db.tar.gz"
+          )
+
+          archive_path="/tmp/core.db.tar.gz"
+          success=false
+
+          for url in "${mirrors[@]}"; do
+            echo "=== Mencoba unduh dari: $url ==="
+            rm -f "$archive_path"
+            http_code=$(curl -sSL -w "%{http_code}" --retry 3 --retry-delay 2 -o "$archive_path" "$url" || echo "000")
+            echo "HTTP status: $http_code | Ukuran file: $(wc -c < "$archive_path" 2>/dev/null || echo 0) bytes"
+
+            if [[ "$http_code" == "200" && -s "$archive_path" ]] && gzip -t "$archive_path" 2>/dev/null; then
+              tar -xzf "$archive_path" -C workdir
+              success=true
+              break
+            else
+              echo "Bukan arsip gzip valid atau gagal diunduh. Cuplikan awal isi:"
+              head -c 200 "$archive_path" 2>/dev/null || true
+              echo ""
+            fi
+          done
+
+          if [[ "$success" != "true" ]]; then
+            echo "Error: Semua mirror gagal memberikan core.db.tar.gz yang valid." >&2
             exit 1
           fi
 
-      - name: Buat repo dan picu update README
+          python3 - << 'EOF'
+          import glob
+
+          packages = []
+          for desc_path in glob.glob("workdir/*/desc"):
+              with open(desc_path, "r", encoding="utf-8", errors="ignore") as f:
+                  lines = [line.strip() for line in f.readlines()]
+              name = ver = ""
+              for i, line in enumerate(lines):
+                  if line == "%NAME%" and i + 1 < len(lines):
+                      name = lines[i + 1]
+                  elif line == "%VERSION%" and i + 1 < len(lines):
+                      ver = lines[i + 1]
+              if name and ver:
+                  packages.append(f"{name}:{ver}")
+
+          packages = sorted(set(packages))
+          with open("core-packages.txt", "w", encoding="utf-8") as out:
+              out.write("\n".join(packages) + ("\n" if packages else ""))
+          EOF
+
+          TOTAL=$(wc -l < core-packages.txt)
+          echo "Total paket ditemukan: $TOTAL"
+          if [[ "$TOTAL" -eq 0 ]]; then
+            echo "Error: Daftar paket kosong!" >&2
+            exit 1
+          fi
+
+      - name: Bandingkan dengan repo di organisasi, buat jika perlu, dan picu update README
         env:
           GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
+          ORG: ${{ inputs.org_name }}
+          TEMPLATE: ${{ inputs.template_repo }}
+          VISIBILITY: ${{ inputs.visibility }}
+          CREATE_MISSING: ${{ inputs.create_missing }}
+          LIMIT: ${{ inputs.limit }}
         run: |
-          ORG="${{ github.event.inputs.org_name }}"
-          TEMPLATE="${{ github.event.inputs.template_repo }}"
-          VISIBILITY="${{ github.event.inputs.visibility }}"
-          LIMIT="${{ github.event.inputs.limit }}"
-          COUNT=0
+          set -euo pipefail
 
-          while read -r pkg; do
-            if [ "$LIMIT" -gt 0 ] && [ "$COUNT" -ge "$LIMIT" ]; then
-              echo "Mencapai batas uji coba ($LIMIT paket). Berhenti."
+          gh repo list "$ORG" --no-archived --limit 1000 --json name --jq '.[].name' | sort -u > /tmp/org_repos.txt
+          echo "Total repo aktif di organisasi $ORG:$(wc -l < /tmp/org_repos.txt)"
+
+          COUNT=0
+          while IFS=: read -r pkg ver; do
+            [[ -z "$pkg" \vert{}\vert{} -z "$ver" ]] && continue
+
+            if [[ "$LIMIT" =~ ^[0-9]+$ ]] && [[ "$LIMIT" -gt 0 ]] && [[ "$COUNT" -ge "$LIMIT" ]]; then
+              echo "Mencapai batas jumlah paket ($LIMIT). Berhenti."
               break
             fi
 
-            echo "=== Memproses: $ORG/$pkg ==="
+            echo "=== Memproses: $ORG/$pkg (versi core:$ver) ==="
 
-            # 1. Buat repo jika belum ada
-            if gh repo view "$ORG/$pkg" >/dev/null 2>&1; then
-              echo "Repo sudah ada, melewati pembuatan..."
+            if grep -qx "$pkg" /tmp/org_repos.txt; then
+              echo "Repo $ORG/$pkg sudah ada di organisasi."
             else
-              echo "Membuat repository baru dari template..."
-              gh repo create "$ORG/$pkg" \
-                --template "$TEMPLATE" \
-                --"$VISIBILITY" \
-                --description "Arch Linux core package: $pkg"
-
-              # Beri jeda agar file dari template selesai disalin oleh GitHub
-              sleep 5
-            fi
-
-            # 2. Picu workflow Update Package README di repo tujuan
-            echo "Memicu workflow update-readme.yml di $ORG/$pkg..."
-            gh workflow run update-readme.yml --repo "$ORG/$pkg" || echo "Gagal memicu workflow pada $pkg"
-
-            COUNT=$((COUNT + 1))
-            sleep 3 # Jeda aman untuk menghindari GitHub API rate limit
-          done < core-packages.txt
+              if [[ "$CREATE_MISSING" == "true" ]]; then
+                echo "Repo $ORG/$pkg belum ada. Membuat dari template $TEMPLATE..."
+                gh repo create "$ORG/$pkg" \
+                  --template "$TEMPLATE" \
+                  --"$VISIBILITY" \
+                  --description "Arch Linux core package: $pkg"
+                echo "$pkg" >> /tmp/org_repos.txt
