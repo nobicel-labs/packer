@@ -6,17 +6,13 @@ set -euo pipefail
 REPO_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="${ENGINE_DIR:-$(cd -- "${REPO_SCRIPT_DIR}/.." && pwd)}"
 
-# shellcheck source=engine/help/send-tele-sign.sh
-[[ -f "${ENGINE_DIR}/help/send-tele-sign.sh" ]] && source "${ENGINE_DIR}/help/send-tele-sign.sh"
-# shellcheck source=engine/help/wait-task-help.sh
-[[ -f "${ENGINE_DIR}/help/wait-task-help.sh" ]] && source "${ENGINE_DIR}/help/wait-task-help.sh"
-
 ws_root="${TMPDIR:-/tmp}/pool-repo-workspace"
 rep_base_dir="${rep_base_dir:-${ws_root}/repos}"
 
 template_dir="${template_dir:-}"
 template_url="${template_url:-https://github.com/rozard-labs/posture.git}"
 repos_branch="${repos_branch:-main}"
+strip_template_workflows="${strip_template_workflows:-true}"
 
 git_author_names="${git_author_names:-Al Muhdil Karim}"
 git_author_email="${git_author_email:-null@yuros.org}"
@@ -28,10 +24,27 @@ github_repo_token="${github_repo_token:-}"
 repo_name_prefixs="${repo_name_prefixs:-}"
 repo_private_stat="${repo_private_stat:-false}"
 fetch_arch_desc="${fetch_arch_desc:-true}"
+repo_sleep_sec="${repo_sleep_sec:-${SLEEP_SEC:-2}}"
+
+_repo_wait_interval() {
+    local sec="${1:-1}"
+    if declare -f wait_task_interval >/dev/null 2>&1; then
+        wait_task_interval "$sec"
+    else
+        sleep "$sec"
+    fi
+}
 
 _repo_require_curl() {
     if ! command -v curl >/dev/null 2>&1; then
         echo "Error: curl is required." >&2
+        return 1
+    fi
+}
+
+_repo_require_git() {
+    if ! command -v git >/dev/null 2>&1; then
+        echo "Error: git is required." >&2
         return 1
     fi
 }
@@ -116,7 +129,6 @@ _repo_resolve_pack_list_file() {
 }
 
 _repo_fetch_arch_desc() {
-    
     local pkg_name="$1"
     local repo_label="${2:-extra}"
     local fallback_desc="${repo_label} package ${pkg_name}"
@@ -138,14 +150,12 @@ _repo_fetch_arch_desc() {
         html="$(curl -fsSL --max-time 10 "$url" 2>/dev/null || true)"
         [[ -z "$html" ]] && continue
 
-        # 1. Ambil nilai tepat setelah label Description: pada tabel detail paket
         desc="$(printf '%s' "$html" \
             | tr '\n' ' ' \
             | sed -n 's/.*<th[^>]*>[[:space:]]*Description:[[:space:]]*<\/th>[[:space:]]*<td[^>]*>\([^<]*\)<\/td>.*/\1/p' \
             | _repo_decode_html_entities \
             | xargs)"
 
-        # 2. Fallback ke <meta name="description" content="..."> jika pola tabel berbeda
         if [[ -z "$desc" ]]; then
             desc="$(printf '%s' "$html" \
                 | tr '\n' ' ' \
@@ -154,7 +164,6 @@ _repo_fetch_arch_desc() {
                 | xargs)"
         fi
 
-        # Hindari nilai generik halaman jika muncul
         if [[ -n "$desc" && "$desc" != "Arch Linux - Package Database" ]]; then
             printf '%s' "$desc"
             return 0
@@ -165,7 +174,10 @@ _repo_fetch_arch_desc() {
 }
 
 _repo_prepare_template() {
+    _repo_require_git
+
     local cache_dir="${ws_root}/template-cache"
+    local src_dir="${cache_dir}/src"
 
     if [[ -n "$template_dir" ]]; then
         if [[ ! -d "$template_dir" ]]; then
@@ -178,13 +190,22 @@ _repo_prepare_template() {
 
     if [[ -n "$template_url" ]]; then
         mkdir -p "$cache_dir"
-        if [[ ! -d "${cache_dir}/src/.git" ]]; then
-            git clone --depth=1 --branch "$repos_branch" "$template_url" "${cache_dir}/src" >/dev/null
+        if [[ ! -d "${src_dir}/.git" ]]; then
+            echo "Cloning template from ${template_url} (branch: ${repos_branch})..." >&2
+            if ! git clone --depth=1 --branch "$repos_branch" "$template_url" "$src_dir" >/dev/null 2>&1; then
+                rm -rf "$src_dir"
+                git clone --depth=1 "$template_url" "$src_dir" >/dev/null
+            fi
         else
-            git -C "${cache_dir}/src" fetch --depth=1 origin "$repos_branch" >/dev/null
-            git -C "${cache_dir}/src" reset --hard "origin/${repos_branch}" >/dev/null
+            echo "Updating cached template from ${template_url}..." >&2
+            if git -C "$src_dir" fetch --depth=1 origin "$repos_branch" >/dev/null 2>&1; then
+                git -C "$src_dir" reset --hard "origin/${repos_branch}" >/dev/null
+            else
+                git -C "$src_dir" fetch --depth=1 origin >/dev/null
+                git -C "$src_dir" reset --hard FETCH_HEAD >/dev/null
+            fi
         fi
-        printf '%s' "${cache_dir}/src"
+        printf '%s' "$src_dir"
         return 0
     fi
 
@@ -236,11 +257,7 @@ _repo_create_on_github_org_curl() {
                 rm -f "$response_file" "$header_file"
                 local wait_sec="${retry_after:-$((attempt * 5))}"
                 echo "Rate/server limit ($status_code) for ${org_name}/${repo_name}; sleeping ${wait_sec}s (attempt ${attempt}/${max_attempts})" >&2
-                if declare -f wait_task_interval >/dev/null 2>&1; then
-                    wait_task_interval "$wait_sec"
-                else
-                    sleep "$wait_sec"
-                fi
+                _repo_wait_interval "$wait_sec"
                 attempt=$((attempt + 1))
                 ;;
             *)
@@ -261,6 +278,8 @@ _repo_push_to_github_org() {
     local local_repo_dir="$2"
     local repo_name="$3"
     local remote_url
+
+    _repo_require_git
 
     remote_url="https://x-access-token:${github_repo_token}@github.com/${org_name}/${repo_name}.git"
 
@@ -319,6 +338,10 @@ repo_make_one() {
         rm -rf "${dest_dir}/.git"
     fi
 
+    if [[ "$strip_template_workflows" == "true" && -d "${dest_dir}/.github/workflows" ]]; then
+        rm -rf "${dest_dir}/.github/workflows"
+    fi
+
     while IFS= read -r -d '' file; do
         if grep -qE '__PKG_NAME__|__REPO_NAME__|__SANITIZED_PKG_NAME__' "$file" 2>/dev/null; then
             sed -i \
@@ -357,7 +380,7 @@ repo_run_pack() {
     local pack_name="${1:-${PACK_NAME:-extra}}"
     local start_idx="${2:-${START_LINE:-1}}"
     local max_count="${3:-${MAX_REPOS:-0}}"
-    local sleep_sec="${4:-${SLEEP_SEC:-2}}"
+    local sleep_sec="${4:-${repo_sleep_sec:-2}}"
 
     local repo_root list_file repo_label line_num processed clean_pkg
     repo_root="$(_repo_detect_repo_root)"
@@ -395,11 +418,7 @@ repo_run_pack() {
         processed=$((processed + 1))
 
         if (( sleep_sec > 0 )); then
-            if declare -f wait_task_interval >/dev/null 2>&1; then
-                wait_task_interval "$sleep_sec"
-            else
-                sleep "$sleep_sec"
-            fi
+            _repo_wait_interval "$sleep_sec"
         fi
     done < "$list_file"
 
@@ -410,6 +429,6 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     if [[ -n "${1:-}" ]]; then
         repo_make_one "$1" "${2:-extra}" "${3:-}"
     else
-        repo_run_pack "${PACK_NAME:-extra}" "${START_LINE:-1}" "${MAX_REPOS:-0}" "${SLEEP_SEC:-2}"
+        repo_run_pack "${PACK_NAME:-extra}" "${START_LINE:-1}" "${MAX_REPOS:-0}" "${repo_sleep_sec:-2}"
     fi
 fi

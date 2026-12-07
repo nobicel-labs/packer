@@ -37,16 +37,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run pool batch script
+      - name: Run batch script
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
           github_repo_token: ${{ secrets.ORGZ_TOKEN }}
           PACK_NAME: ${{ inputs.pack_name || 'extra' }}
-          LIST_FILE: staged/arch/${{ inputs.pack_name || 'extra' }}.txt
           START_LINE: ${{ inputs.start_line || '1' }}
           MAX_REPOS: ${{ inputs.max_repos || '20' }}
         run: |
           set -euo pipefail
-          ls -lh staged/arch/*.txt
           chmod +x engine/repo/make-repo-dirs.sh
           ./engine/repo/make-repo-dirs.sh

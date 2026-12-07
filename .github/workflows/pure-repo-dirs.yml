@@ -43,20 +43,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Verify staged/arch pack lists
-        shell: bash
-        run: |
-          set -euo pipefail
-          ls -lh staged/arch/*.txt
+        uses: actions/checkout@v5
 
       - name: Run delete batch script
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
           github_repo_token: ${{ secrets.ORGZ_TOKEN }}
           PACK_NAME: ${{ inputs.pack_name }}
-          LIST_FILE: staged/arch/${{ inputs.pack_name }}.txt
           START_LINE: ${{ inputs.start_line }}
           MAX_REPOS: ${{ inputs.max_repos }}
           DRY_RUN: ${{ inputs.dry_run }}

@@ -5,18 +5,107 @@ set -euo pipefail
 
 PURE_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="${ENGINE_DIR:-$(cd -- "${PURE_SCRIPT_DIR}/.." && pwd)}"
-MAKE_REPO_SCRIPT="${PURE_SCRIPT_DIR}/make-repo-dirs.sh"
 
-if [[ ! -f "$MAKE_REPO_SCRIPT" ]]; then
-    echo "Error: make-repo-dirs.sh not found at '${MAKE_REPO_SCRIPT}'" >&2
-    return 1 2>/dev/null || exit 1
-fi
+# shellcheck source=engine/help/send-tele-sign.sh
+[[ -f "${ENGINE_DIR}/help/send-tele-sign.sh" ]] && source "${ENGINE_DIR}/help/send-tele-sign.sh"
+# shellcheck source=engine/help/wait-task-help.sh
+[[ -f "${ENGINE_DIR}/help/wait-task-help.sh" ]] && source "${ENGINE_DIR}/help/wait-task-help.sh"
 
-# shellcheck source=engine/repo/make-repo-pool.sh
-source "$MAKE_REPO_SCRIPT"
-delete_skip=false
+github_orgs_names="${github_orgs_names:-${github_repo_owner:-}}"
+github_repo_token="${github_repo_token:-}"
+repo_name_prefixs="${repo_name_prefixs:-}"
+
 delete_dry_run="${delete_dry_run:-${DRY_RUN:-true}}"
 delete_sleep_sec="${delete_sleep_sec:-${SLEEP_SEC:-1}}"
+
+_repo_require_curl() {
+    if ! command -v curl >/dev/null 2>&1; then
+        echo "Error: curl is required." >&2
+        return 1
+    fi
+}
+
+_repo_clean_pkg_name() {
+    local name="$1"
+    printf '%s' "$name" | tr -d '\r' | xargs
+}
+
+_repo_sanitize_repo_name() {
+    local name="$1"
+    name="$(_repo_clean_pkg_name "$name")"
+
+    name="$(printf '%s' "$name" | sed -E 's/\++/ -plus- /g; s/[^A-Za-z0-9._-]+/-/g')"
+    name="$(printf '%s' "$name" | xargs | tr ' ' '-')"
+    name="$(printf '%s' "$name" | sed -E 's/-{2,}/-/g; s/^-+|-+$//g')"
+
+    printf '%s' "$name"
+}
+
+_repo_detect_repo_root() {
+    local repo_root
+    repo_root="$(git -C "$PURE_SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+    if [[ -n "$repo_root" ]]; then
+        printf '%s' "$repo_root"
+        return 0
+    fi
+    (cd -- "${ENGINE_DIR}/.." && pwd)
+}
+
+_repo_detect_default_org() {
+    if [[ -n "${GITHUB_REPOSITORY_OWNER:-}" ]]; then
+        printf '%s' "$GITHUB_REPOSITORY_OWNER"
+        return 0
+    fi
+
+    local repo_root remote_url
+    repo_root="$(_repo_detect_repo_root)"
+    remote_url="$(git -C "$repo_root" remote get-url origin 2>/dev/null || true)"
+    if [[ "$remote_url" =~ github\.com[:/]([^/]+)/[^/]+(\.git)?$ ]]; then
+        printf '%s' "${BASH_REMATCH[1]}"
+        return 0
+    fi
+}
+
+_repo_resolve_pack_list_file() {
+    local repo_root="$1"
+    local pack_name="$2"
+
+    if [[ -n "${LIST_FILE:-}" ]]; then
+        printf '%s' "$LIST_FILE"
+        return 0
+    fi
+
+    local staged_file="${repo_root}/staged/arch/${pack_name}.txt"
+    local legacy_file="${repo_root}/.git/pack/${pack_name}.txt"
+
+    if [[ -f "$staged_file" ]]; then
+        printf '%s' "$staged_file"
+        return 0
+    fi
+
+    if [[ -f "$legacy_file" ]]; then
+        printf '%s' "$legacy_file"
+        return 0
+    fi
+
+    printf '%s' "$staged_file"
+}
+
+_repo_github_has_make_json() {
+    local org_name="$1"
+    local repo_name="$2"
+
+    _repo_require_curl
+
+    local status_code
+    status_code=$(curl -sS -o /dev/null -w "%{http_code}" \
+        -H "Authorization: Bearer ${github_repo_token}" \
+        -H "Accept: application/vnd.github+json" \
+        -H "X-GitHub-Api-Version: 2022-11-28" \
+        "https://api.github.com/repos/${org_name}/${repo_name}/contents/configs/make.json") || status_code="000"
+
+    [[ "$status_code" == "200" ]]
+}
 
 _repo_delete_on_github_org_curl() {
     local org_name="$1"
@@ -53,7 +142,6 @@ _repo_delete_on_github_org_curl() {
             404)
                 rm -f "$response_file" "$header_file"
                 echo "GitHub org repo not found (404), skipping: ${org_name}/${repo_name}"
-                delete_skip=true
                 return 0
                 ;;
             429|403|500|502|503|504|000)
@@ -79,22 +167,6 @@ _repo_delete_on_github_org_curl() {
 
     echo "Exceeded max retries deleting ${org_name}/${repo_name}" >&2
     return 1
-}
-
-_repo_github_has_make_json() {
-    local org_name="$1"
-    local repo_name="$2"
-
-    _repo_require_curl
-
-    local status_code
-    status_code=$(curl -sS -o /dev/null -w "%{http_code}" \
-        -H "Authorization: Bearer ${github_repo_token}" \
-        -H "Accept: application/vnd.github+json" \
-        -H "X-GitHub-Api-Version: 2022-11-28" \
-        "https://api.github.com/repos/${org_name}/${repo_name}/contents/configs/make.json") || status_code="000"
-
-    [[ "$status_code" == "200" ]]
 }
 
 repo_delete_one() {
@@ -124,31 +196,6 @@ repo_delete_one() {
     fi
 
     _repo_delete_on_github_org_curl "$target_org" "$org_repo_name"
-}
-
-_repo_resolve_pack_list_file() {
-    local repo_root="$1"
-    local pack_name="$2"
-
-    if [[ -n "${LIST_FILE:-}" ]]; then
-        printf '%s' "$LIST_FILE"
-        return 0
-    fi
-
-    local staged_file="${repo_root}/staged/arch/${pack_name}.txt"
-    local legacy_file="${repo_root}/.git/pack/${pack_name}.txt"
-
-    if [[ -f "$staged_file" ]]; then
-        printf '%s' "$staged_file"
-        return 0
-    fi
-
-    if [[ -f "$legacy_file" ]]; then
-        printf '%s' "$legacy_file"
-        return 0
-    fi
-
-    printf '%s' "$staged_file"
 }
 
 repo_delete_pack() {
@@ -181,10 +228,6 @@ repo_delete_pack() {
 
         if (( line_num < start_idx )); then
             continue
-        fi
-
-        if [[ delete_skip == true ]];then
-            break
         fi
 
         if (( max_count > 0 && processed >= max_count )); then

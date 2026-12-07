@@ -1,0 +1,65 @@
+name: Make Repo Home
+
+on:
+  workflow_dispatch:
+    inputs:
+      gh_org:
+        description: "Organization"
+        required: false
+        type: string
+      pack_name:
+        description: "Staged Pack Name (staged/arch/*.txt)"
+        required: true
+        default: "extra"
+        type: choice
+        options:
+          - "extra"
+          - "core"
+          - "cover"
+      start_line:
+        description: "Starting From Line"
+        required: false
+        default: "1"
+        type: string
+      max_repos:
+        description: "Total Process (0 = all)"
+        required: false
+        default: "20"
+        type: string
+      readme_path:
+        description: "Target README Path"
+        required: false
+        default: "README.md"
+        type: string
+      commit_changes:
+        description: "Commit and push README changes?"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+permissions:
+  contents: write
+
+jobs:
+  fill-readme:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fill README from staged packages
+        env:
+          GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
+          github_repo_token: ${{ secrets.ORGZ_TOKEN }}
+          PACK_NAME: ${{ inputs.pack_name || 'extra' }}
+          START_LINE: ${{ inputs.start_line || '1' }}
+          MAX_REPOS: ${{ inputs.max_repos || '20' }}
+          README_FILE: ${{ inputs.readme_path || 'README.md' }}
+          COMMIT_CHANGES: ${{ inputs.commit_changes || 'false' }}
+        run: |
+          set -euo pipefail
+          chmod +x engine/repo/fill-readme.sh
+          ./engine/repo/fill-readme.sh
