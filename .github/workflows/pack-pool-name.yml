@@ -19,11 +19,6 @@ on:
         options:
           - "true"
           - "false"
-  push:
-    branches: [main]
-    paths:
-      - engine/pack/pack-pool-name.sh
-      - .github/workflows/pack-pool-name.yml
 
 permissions:
   contents: write
@@ -36,6 +31,7 @@ jobs:
       - name: Mark workspace safe for git
         shell: bash
         run: |
+          pacman -Syu --noconfirm --needed git openssh curl ca-certificates
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global pager.branch false
           git config --global pager.diff false
