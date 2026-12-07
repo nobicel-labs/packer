@@ -116,6 +116,7 @@ _repo_resolve_pack_list_file() {
 }
 
 _repo_fetch_arch_desc() {
+    
     local pkg_name="$1"
     local repo_label="${2:-extra}"
     local fallback_desc="${repo_label} package ${pkg_name}"
@@ -137,21 +138,24 @@ _repo_fetch_arch_desc() {
         html="$(curl -fsSL --max-time 10 "$url" 2>/dev/null || true)"
         [[ -z "$html" ]] && continue
 
+        # 1. Ambil nilai tepat setelah label Description: pada tabel detail paket
         desc="$(printf '%s' "$html" \
             | tr '\n' ' ' \
-            | sed -n 's/.*<meta[^>]*name=["'\'']description["'\''][^>]*content=["'\'']\([^"'\'']*\)["'\''].*/\1/p' \
+            | sed -n 's/.*<th[^>]*>[[:space:]]*Description:[[:space:]]*<\/th>[[:space:]]*<td[^>]*>\([^<]*\)<\/td>.*/\1/p' \
             | _repo_decode_html_entities \
             | xargs)"
 
+        # 2. Fallback ke <meta name="description" content="..."> jika pola tabel berbeda
         if [[ -z "$desc" ]]; then
             desc="$(printf '%s' "$html" \
                 | tr '\n' ' ' \
-                | sed -n 's/.*<td[^>]*class=["'\'']wrap["'\''][^>]*>\([^<]*\)<\/td>.*/\1/p' \
+                | sed -n 's/.*<meta[^>]*name=["'\'']description["'\''][^>]*content=["'\'']\([^"'\'']*\)["'\''].*/\1/p' \
                 | _repo_decode_html_entities \
                 | xargs)"
         fi
 
-        if [[ -n "$desc" ]]; then
+        # Hindari nilai generik halaman jika muncul
+        if [[ -n "$desc" && "$desc" != "Arch Linux - Package Database" ]]; then
             printf '%s' "$desc"
             return 0
         fi
