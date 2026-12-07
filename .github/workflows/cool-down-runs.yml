@@ -1,4 +1,4 @@
-name: Coll Down Task
+name: Collown Runer
 
 on:
   workflow_dispatch:
