@@ -110,6 +110,12 @@ make_rep() {
   fi
 }
 
+sanitize_git_tag() {
+  local raw_tag="$1"
+  raw_tag="$(printf '%s' "$raw_tag" | tr ':' '-' | sed -E 's/[[:space:]~^?*\[\\]+/-/g; s/\.{2,}/-/g; s/^-+//; s/-+$//')"
+  printf '%s' "$raw_tag"
+}
+
 find_lst() {
   if [[ -n "$list_fp" ]]; then
     if [[ "$list_fp" == /* ]]; then
@@ -157,6 +163,10 @@ find_pkg() {
     "https://geo.mirror.pkgbuild.com"
     "https://mirror.rackspace.com/archlinux"
     "https://mirrors.kernel.org/archlinux"
+    "https://archlinux.mirror.wearetriple.com"
+    "https://mirror.pseudoform.org"
+    "https://mirror.f4st.host/archlinux"
+    "https://arch.mirror.constant.com"
   )
 
   for rep_id in "${rep_arr[@]}"; do
@@ -173,13 +183,15 @@ find_pkg() {
           arch_candidates+=("any")
         fi
         for a_cand in "${arch_candidates[@]}"; do
-          local f_name="${pkg_nm}-${p_ver}-${p_rel}-${a_cand}.pkg.tar.zst"
-          for m_url in "${mir_arr[@]}"; do
-            local try_ul="${m_url}/${rep_id}/os/${tgt_ar}/${f_name}"
-            if url_reachable "$try_ul"; then
-              printf '%s|%s|%s|%s\n' "$rep_id" "${p_ver}-${p_rel}" "$f_name" "$try_ul"
-              return 0
-            fi
+          for ext_cmp in "pkg.tar.zst" "pkg.tar.xz"; do
+            local f_name="${pkg_nm}-${p_ver}-${p_rel}-${a_cand}.${ext_cmp}"
+            for m_url in "${mir_arr[@]}"; do
+              local try_ul="${m_url}/${rep_id}/os/${tgt_ar}/${f_name}"
+              if url_reachable "$try_ul"; then
+                printf '%s|%s|%s|%s\n' "$rep_id" "${p_ver}-${p_rel}" "$f_name" "$try_ul"
+                return 0
+              fi
+            done
           done
         done
       fi
@@ -189,7 +201,7 @@ find_pkg() {
       local dir_ul="${m_url}/${rep_id}/os/${tgt_ar}/"
       local hit_fn
       hit_fn="$(curl -fsSL --max-time 15 -A "release-arch-pkg/1.0" "$dir_ul" 2>/dev/null \
-        | grep -oE "${pkg_nm}-[^\"'<>[:space:]]+\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
+        | grep -oE "${pkg_nm}-[^\"'<>[:space:]]+-(x86_64|any|aarch64)\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
         | sort -V \
         | tail -n 1 || true)"
       if [[ -n "$hit_fn" ]]; then
@@ -256,7 +268,10 @@ push_rel() {
     return 0
   fi
 
-  local tag_id="${pre_tag}${f_ver}"
+  local raw_tag="${pre_tag}${f_ver}"
+  local tag_id
+  tag_id="$(sanitize_git_tag "$raw_tag")"
+
   echo "frc_bld=${frc_bld} | tag_id=${tag_id} | ful_rp=${ful_rp}"
   local pkg_wd="${tmp_dir}/${tgt_rp}"
   rm -rf "$pkg_wd"
@@ -285,6 +300,7 @@ Automated Arch Linux package release for **${tgt_rp}**.
 - **Package**: \`${tgt_rp}\`
 - **Version**: \`${f_ver}\`
 - **Archive**: \`${f_name}\`
+- **Mirror**: \`${d_url}\`
 EOF
 )
 
