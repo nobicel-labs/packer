@@ -6,6 +6,11 @@ set -euo pipefail
 REPO_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="${ENGINE_DIR:-$(cd -- "${REPO_SCRIPT_DIR}/.." && pwd)}"
 
+# shellcheck source=engine/help/send-tele-sign.sh
+[[ -f "${ENGINE_DIR}/help/send-tele-sign.sh" ]] && source "${ENGINE_DIR}/help/send-tele-sign.sh"
+# shellcheck source=engine/help/wait-task-help.sh
+[[ -f "${ENGINE_DIR}/help/wait-task-help.sh" ]] && source "${ENGINE_DIR}/help/wait-task-help.sh"
+
 ws_root="${TMPDIR:-/tmp}/pool-repo-workspace"
 rep_base_dir="${rep_base_dir:-${ws_root}/repos}"
 
@@ -25,6 +30,69 @@ repo_name_prefixs="${repo_name_prefixs:-}"
 repo_private_stat="${repo_private_stat:-false}"
 fetch_arch_desc="${fetch_arch_desc:-true}"
 repo_sleep_sec="${repo_sleep_sec:-${SLEEP_SEC:-2}}"
+
+bots_token="${bots_token:-${BOTS_TOKEN:-${TELEGRAM_BOT_TOKEN:-}}}"
+team_chats="${team_chats:-${TEAM_CHATS:-${TELEGRAM_CHAT_ID:-}}}"
+
+_repo_trim_val() {
+    local raw_in="${1:-}"
+    raw_in="${raw_in//$'\r'/}"
+    raw_in="${raw_in//$'\n'/}"
+    printf '%s' "$raw_in" | xargs
+}
+
+bots_token="$(_repo_trim_val "$bots_token")"
+team_chats="$(_repo_trim_val "$team_chats")"
+
+_repo_send_telegram() {
+    local event_type="${1:-INFO}"
+    local msg_text="${2:-}"
+
+    [[ -z "$msg_text" ]] && return 0
+
+    if declare -f send_tele_sign >/dev/null 2>&1; then
+        send_tele_sign "[${event_type}] ${msg_text}" && return 0
+    fi
+
+    if [[ -z "$bots_token" || -z "$team_chats" ]]; then
+        return 0
+    fi
+
+    if ! command -v curl >/dev/null 2>&1; then
+        return 0
+    fi
+
+    local payload_text
+    payload_text="$(printf '[%s] Repo Manager\n%s' "$event_type" "$msg_text" | cut -c 1-4000)"
+
+    curl -fsS --max-time 15 \
+        -X POST "https://api.telegram.org/bot${bots_token}/sendMessage" \
+        --data-urlencode "chat_id=${team_chats}" \
+        --data-urlencode "text=${payload_text}" \
+        --data-urlencode "disable_web_page_preview=true" >/dev/null 2>&1 || true
+}
+
+_repo_notify_duplicate() {
+    local org_name="$1"
+    local repo_name="$2"
+    local detail="${3:-Repository already exists (HTTP 422)}"
+
+    echo "Warning: duplicate repo ${org_name}/${repo_name} (${detail})" >&2
+    _repo_send_telegram "DUPLICATE REPO" "Org: ${org_name}
+Repo: ${repo_name}
+Reason: ${detail}"
+}
+
+_repo_notify_create_failed() {
+    local org_name="$1"
+    local repo_name="$2"
+    local detail="${3:-Failed creating repository}"
+
+    echo "Error: failed creating repo ${org_name}/${repo_name} (${detail})" >&2
+    _repo_send_telegram "REPO CREATE FAILED" "Org: ${org_name}
+Repo: ${repo_name}
+Reason: ${detail}"
+}
 
 _repo_wait_interval() {
     local sec="${1:-1}"
@@ -248,28 +316,39 @@ _repo_create_on_github_org_curl() {
                 return 0
                 ;;
             422)
+                local dup_body
+                dup_body="$(cat "$response_file" 2>/dev/null || true)"
                 rm -f "$response_file" "$header_file"
                 echo "GitHub org repo already exists (422): ${org_name}/${repo_name}"
-                return 0
+                _repo_notify_duplicate "$org_name" "$repo_name" "HTTP 422 - ${dup_body:-repository already exists}"
+                return 1
                 ;;
             429|403|500|502|503|504|000)
                 retry_after=$(awk -F': ' 'tolower($1)=="retry-after"{gsub(/\r/,"");print $2}' "$header_file" | tail -n1)
+                local err_snippet
+                err_snippet="$(cat "$response_file" 2>/dev/null || true)"
                 rm -f "$response_file" "$header_file"
                 local wait_sec="${retry_after:-$((attempt * 5))}"
                 echo "Rate/server limit ($status_code) for ${org_name}/${repo_name}; sleeping ${wait_sec}s (attempt ${attempt}/${max_attempts})" >&2
+                if (( attempt == max_attempts )); then
+                    _repo_notify_create_failed "$org_name" "$repo_name" "HTTP ${status_code} after ${max_attempts} attempts: ${err_snippet}"
+                fi
                 _repo_wait_interval "$wait_sec"
                 attempt=$((attempt + 1))
                 ;;
             *)
-                echo "Failed creating ${org_name}/${repo_name} (HTTP ${status_code}):" >&2
-                cat "$response_file" >&2
+                local err_body
+                err_body="$(cat "$response_file" 2>/dev/null || true)"
                 rm -f "$response_file" "$header_file"
+                echo "Failed creating ${org_name}/${repo_name} (HTTP ${status_code}):" >&2
+                printf '%s\n' "$err_body" >&2
+                _repo_notify_create_failed "$org_name" "$repo_name" "HTTP ${status_code}: ${err_body}"
                 return 1
                 ;;
         esac
     done
 
-    echo "Exceeded max retries creating ${org_name}/${repo_name}" >&2
+    _repo_notify_create_failed "$org_name" "$repo_name" "Exceeded max retries (${max_attempts})"
     return 1
 }
 
@@ -303,17 +382,20 @@ repo_make_one() {
     local target_org="${github_orgs_names:-${github_repo_owner:-$(_repo_detect_default_org || true)}}"
     if [[ -z "$target_org" ]]; then
         echo "Error: target GitHub organization is empty." >&2
+        _repo_notify_create_failed "-" "${raw_pkg:-unknown}" "Target GitHub organization is empty"
         return 1
     fi
 
     if [[ -z "${github_repo_token:-}" ]]; then
         echo "Error: github_repo_token (ORGZ_TOKEN) is required to create organization repositories." >&2
+        _repo_notify_create_failed "$target_org" "${raw_pkg:-unknown}" "github_repo_token (ORGZ_TOKEN) is empty"
         return 1
     fi
 
     raw_pkg="$(_repo_clean_pkg_name "$raw_pkg")"
     if [[ -z "$raw_pkg" ]]; then
         echo "Error: package name is required." >&2
+        _repo_notify_create_failed "$target_org" "unknown" "Package name is empty"
         return 1
     fi
 
@@ -394,6 +476,7 @@ repo_run_pack() {
 
     if [[ ! -f "$list_file" ]]; then
         echo "Error: pack list file not found: '$list_file' (checked staged/arch/*.txt)" >&2
+        _repo_notify_create_failed "${github_orgs_names:-'-'}" "$pack_name" "Pack list file not found: '$list_file'"
         return 1
     fi
 
@@ -414,7 +497,7 @@ repo_run_pack() {
             break
         fi
 
-        repo_make_one "$clean_pkg" "$repo_label"
+        repo_make_one "$clean_pkg" "$repo_label" || true
         processed=$((processed + 1))
 
         if (( sleep_sec > 0 )); then
