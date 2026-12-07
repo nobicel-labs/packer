@@ -24,20 +24,51 @@ gap_sec="${gap_sec:-${SLEEP_SEC:-1}}"
 list_fp="${list_fp:-${LIST_FILE:-}}"
 frc_bld="${frc_bld:-${FORCE_REBUILD:-0}}"
 
-gh_org="$(printf '%s' "$gh_org" | tr -d '\r\n' | xargs)"
-gh_tok="$(printf '%s' "$gh_tok" | tr -d '\r\n' | xargs)"
-pack_id="$(printf '%s' "$pack_id" | tr -d '\r\n' | xargs)"
-arch_id="$(printf '%s' "$arch_id" | tr -d '\r\n' | xargs)"
-line_idx="$(printf '%s' "$line_idx" | tr -d '\r\n' | xargs)"
-max_cnt="$(printf '%s' "$max_cnt" | tr -d '\r\n' | xargs)"
-pre_rep="$(printf '%s' "$pre_rep" | tr -d '\r\n' | xargs)"
-pre_tag="$(printf '%s' "$pre_tag" | tr -d '\r\n' | xargs)"
-gap_sec="$(printf '%s' "$gap_sec" | tr -d '\r\n' | xargs)"
-list_fp="$(printf '%s' "$list_fp" | tr -d '\r\n' | xargs)"
-frc_bld="$(printf '%s' "$frc_bld" | tr -d '\r\n' | xargs)"
+trim_val() {
+  local raw_in="${1:-}"
+  raw_in="${raw_in//$'\r'/}"
+  raw_in="${raw_in//$'\n'/}"
+  printf '%s' "$raw_in" | xargs
+}
+
+gh_org="$(trim_val "$gh_org")"
+gh_tok="$(trim_val "$gh_tok")"
+pack_id="$(trim_val "$pack_id")"
+arch_id="$(trim_val "$arch_id")"
+line_idx="$(trim_val "$line_idx")"
+max_cnt="$(trim_val "$max_cnt")"
+pre_rep="$(trim_val "$pre_rep")"
+pre_tag="$(trim_val "$pre_tag")"
+gap_sec="$(trim_val "$gap_sec")"
+list_fp="$(trim_val "$list_fp")"
+frc_bld="$(trim_val "$frc_bld")"
+
+[[ "$line_idx" =~ ^[0-9]+$ ]] && [[ "$line_idx" -ge 1 ]] || line_idx="1"
+[[ "$max_cnt" =~ ^[0-9]+$ ]] || max_cnt="0"
+[[ "$gap_sec" =~ ^[0-9]+([.][0-9]+)?$ ]] || gap_sec="1"
+
+resolve_arch_dir() {
+  case "$1" in
+    lib-32|multilib|i686)
+      echo "x86_64"
+      ;;
+    aarch64|arm64)
+      echo "aarch64"
+      ;;
+    any)
+      echo "any"
+      ;;
+    *)
+      echo "x86_64"
+      ;;
+  esac
+}
+
+arch_dir="$(resolve_arch_dir "$arch_id")"
 
 tmp_dir="${TMPDIR:-/tmp}/radova-release-work"
 mkdir -p "$tmp_dir"
+trap 'rm -rf "$tmp_dir"' EXIT
 
 if [[ -z "$gh_org" ]]; then
   echo "Error: target organization (gh_org) is not set." >&2
@@ -58,21 +89,14 @@ is_yes() {
   [[ "$val_in" == "1" || "$val_in" == "true" || "$val_in" == "yes" ]]
 }
 
-trim_val() {
-  local raw_in="$1"
-  raw_in="${raw_in//$'\r'/}"
-  raw_in="${raw_in//$'\n'/}"
-  echo "$raw_in" | xargs
-}
-
 slug_rep() {
   local out_nm
   out_nm="$(trim_val "$1")"
   out_nm="${out_nm//++/ -plus- }"
-  out_nm="$(echo "$out_nm" | sed -E 's/[^A-Za-z0-9._-]+/-/g')"
-  out_nm="$(echo "$out_nm" | xargs | tr ' ' '-')"
-  out_nm="$(echo "$out_nm" | sed -E 's/-{2,}/-/g; s/^-+//; s/-+$//')"
-  echo "$out_nm"
+  out_nm="$(printf '%s' "$out_nm" | sed -E 's/[^A-Za-z0-9._-]+/-/g')"
+  out_nm="$(printf '%s' "$out_nm" | xargs | tr ' ' '-')"
+  out_nm="$(printf '%s' "$out_nm" | sed -E 's/-{2,}/-/g; s/^-+//; s/-+$//')"
+  printf '%s' "$out_nm"
 }
 
 make_rep() {
@@ -80,18 +104,18 @@ make_rep() {
   local rep_nm
   rep_nm="$(slug_rep "$pkg_nm")"
   if [[ -n "$pre_rep" && "$rep_nm" != "$pre_rep"* ]]; then
-    echo "${pre_rep}${rep_nm}"
+    printf '%s%s' "$pre_rep" "$rep_nm"
   else
-    echo "$rep_nm"
+    printf '%s' "$rep_nm"
   fi
 }
 
 find_lst() {
   if [[ -n "$list_fp" ]]; then
     if [[ "$list_fp" == /* ]]; then
-      echo "$list_fp"
+      printf '%s' "$list_fp"
     else
-      echo "${base_dir}/${list_fp}"
+      printf '%s/%s' "$base_dir" "$list_fp"
     fi
     return 0
   fi
@@ -100,12 +124,17 @@ find_lst() {
   local leg_fp="${base_dir}/.git/pack/${pack_id}.txt"
 
   if [[ -f "$stg_fp" ]]; then
-    echo "$stg_fp"
+    printf '%s' "$stg_fp"
   elif [[ -f "$leg_fp" ]]; then
-    echo "$leg_fp"
+    printf '%s' "$leg_fp"
   else
-    echo "$stg_fp"
+    printf '%s' "$stg_fp"
   fi
+}
+
+url_reachable() {
+  local target_url="$1"
+  curl -fsSL --max-time 10 --range 0-0 -A "release-arch-pkg/1.0" "$target_url" >/dev/null 2>&1
 }
 
 find_pkg() {
@@ -134,17 +163,24 @@ find_pkg() {
     local api_ul="https://archlinux.org/packages/${rep_id}/${tgt_ar}/${pkg_nm}/json/"
     local api_js
     if api_js="$(curl -fsSL --max-time 15 -A "release-arch-pkg/1.0" "$api_ul" 2>/dev/null)"; then
-      local p_ver p_rel f_name
-      p_ver="$(echo "$api_js" | jq -r '.pkgver // empty')"
-      p_rel="$(echo "$api_js" | jq -r '.pkgrel // empty')"
+      local p_ver p_rel pkg_arch_field
+      p_ver="$(printf '%s' "$api_js" | jq -r '.pkgver // empty')"
+      p_rel="$(printf '%s' "$api_js" | jq -r '.pkgrel // empty')"
+      pkg_arch_field="$(printf '%s' "$api_js" | jq -r '.arch // empty')"
       if [[ -n "$p_ver" && -n "$p_rel" ]]; then
-        f_name="${pkg_nm}-${p_ver}-${p_rel}-${tgt_ar}.pkg.tar.zst"
-        for m_url in "${mir_arr[@]}"; do
-          local try_ul="${m_url}/${rep_id}/os/${tgt_ar}/${f_name}"
-          if curl -fsSIL --max-time 10 "$try_ul" >/dev/null 2>&1; then
-            echo "${rep_id}|${p_ver}-${p_rel}|${f_name}|${try_ul}"
-            return 0
-          fi
+        local arch_candidates=("$tgt_ar")
+        if [[ "$pkg_arch_field" == "any" && "$tgt_ar" != "any" ]]; then
+          arch_candidates+=("any")
+        fi
+        for a_cand in "${arch_candidates[@]}"; do
+          local f_name="${pkg_nm}-${p_ver}-${p_rel}-${a_cand}.pkg.tar.zst"
+          for m_url in "${mir_arr[@]}"; do
+            local try_ul="${m_url}/${rep_id}/os/${tgt_ar}/${f_name}"
+            if url_reachable "$try_ul"; then
+              printf '%s|%s|%s|%s\n' "$rep_id" "${p_ver}-${p_rel}" "$f_name" "$try_ul"
+              return 0
+            fi
+          done
         done
       fi
     fi
@@ -152,14 +188,14 @@ find_pkg() {
     for m_url in "${mir_arr[@]}"; do
       local dir_ul="${m_url}/${rep_id}/os/${tgt_ar}/"
       local hit_fn
-      hit_fn="$(curl -fsSL --max-time 15 "$dir_ul" 2>/dev/null \
+      hit_fn="$(curl -fsSL --max-time 15 -A "release-arch-pkg/1.0" "$dir_ul" 2>/dev/null \
         | grep -oE "${pkg_nm}-[^\"'<>[:space:]]+\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
         | sort -V \
         | tail -n 1 || true)"
       if [[ -n "$hit_fn" ]]; then
         local ext_vr
-        ext_vr="$(echo "$hit_fn" | sed -E "s/^${pkg_nm}-//; s/-(x86_64|any|aarch64)\.pkg\.tar\..*$//")"
-        echo "${rep_id}|${ext_vr}|${hit_fn}|${dir_ul}${hit_fn}"
+        ext_vr="$(printf '%s' "$hit_fn" | sed -E "s/^${pkg_nm}-//; s/-(x86_64|any|aarch64)\.pkg\.tar\..*$//")"
+        printf '%s|%s|%s|%s\n' "$rep_id" "$ext_vr" "$hit_fn" "${dir_ul}${hit_fn}"
         return 0
       fi
     done
@@ -171,7 +207,6 @@ find_pkg() {
 init_rep() {
   local ful_rp="$1"
   local pkg_nm="$2"
-  local rep_lb="$3"
 
   if gh repo view "$ful_rp" >/dev/null 2>&1; then
     return 0
@@ -207,7 +242,7 @@ push_rel() {
   local rep_lb="$2"
 
   local raw_mt
-  if ! raw_mt="$(find_pkg "$pkg_nm" "$rep_lb" "$arch_id")"; then
+  if ! raw_mt="$(find_pkg "$pkg_nm" "$rep_lb" "$arch_dir")"; then
     echo "Warning: could not resolve downloadable package archive for '$pkg_nm', skipping." >&2
     return 0
   fi
@@ -217,23 +252,23 @@ push_rel() {
   tgt_rp="$(make_rep "$pkg_nm")"
   local ful_rp="${gh_org}/${tgt_rp}"
 
-  if ! init_rep "$ful_rp" "$pkg_nm" "$r_repo"; then
+  if ! init_rep "$ful_rp" "$pkg_nm"; then
     return 0
   fi
 
   local tag_id="${pre_tag}${f_ver}"
   echo "frc_bld=${frc_bld} | tag_id=${tag_id} | ful_rp=${ful_rp}"
-  rm -rf "${tmp_dir}/${tgt_rp}"
+  local pkg_wd="${tmp_dir}/${tgt_rp}"
+  rm -rf "$pkg_wd"
+  mkdir -p "$pkg_wd"
+
   if is_yes "$frc_bld"; then
     purge_release_and_tag "$ful_rp" "$tag_id"
   fi
 
-  local pkg_wd="${tmp_dir}/${tgt_rp}"
-  mkdir -p "$pkg_wd"
-
   local arc_fp="${pkg_wd}/${f_name}"
   echo "Downloading '$pkg_nm' ($f_ver) from $d_url ..."
-  if ! curl -fL --retry 3 --retry-delay 2 --max-time 120 -o "$arc_fp" "$d_url"; then
+  if ! curl -fL --retry 3 --retry-delay 2 --max-time 120 -A "release-arch-pkg/1.0" -o "$arc_fp" "$d_url"; then
     echo "Warning: failed to download archive for '$pkg_nm' from $d_url, skipping." >&2
     rm -rf "$pkg_wd"
     return 0
@@ -312,7 +347,7 @@ main() {
   fi
 
   local rep_lb="${rep_lbl:-$(basename "$lst_fp" .txt)}"
-  rep_lb="$(printf '%s' "$rep_lb" | tr -d '\r\n' | xargs)"
+  rep_lb="$(trim_val "$rep_lb")"
 
   if [[ ! -f "$lst_fp" ]]; then
     echo "Error: pack list file not found: '$lst_fp'" >&2
@@ -342,7 +377,7 @@ main() {
     push_rel "$pkg_nm" "$rep_lb"
     run_cnt=$((run_cnt + 1))
 
-    if [[ "${gap_sec}" != "0" ]]; then
+    if [[ "$gap_sec" != "0" && "$gap_sec" != "0.0" ]]; then
       sleep "$gap_sec"
     fi
   done < "$lst_fp"

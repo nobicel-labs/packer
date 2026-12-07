@@ -1,4 +1,4 @@
-name: Make Repo Relase
+name: Make Repo Release
 
 on:
   workflow_dispatch:
@@ -12,6 +12,16 @@ on:
           - ""
           - "radova-packs"
           - "ravens-packs"
+      pack_name:
+        description: "Pack List (extra, core, distro, multilib)"
+        required: false
+        default: "extra"
+        type: choice
+        options:
+          - "extra"
+          - "core"
+          - "distro"
+          - "multilib"
       arch:
         description: "Architecture"
         required: false
@@ -41,7 +51,7 @@ on:
         default: ""
         type: string
       sleep_sec:
-        description: "Buildig Interval"
+        description: "Building Interval"
         required: false
         default: "1"
         type: string
