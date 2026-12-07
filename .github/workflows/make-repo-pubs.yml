@@ -4,32 +4,40 @@ on:
   workflow_dispatch:
     inputs:
       org:
-        description: "Target GitHub organization / owner (kosongkan = pakai GH_ORG / owner)"
+        description: "Organization"
         required: false
         default: ""
         type: string
       pack_name:
-        description: "Nama pack list (tanpa .txt), misal: extra"
-        required: false
+        description: "Package Type"
+        required: true
         default: "extra"
-        type: string
+        type: choice
+        options:
+          - "core"
+          - "extra"
+          - "cover"
+          - "distro"
       arch:
-        description: "Arsitektur paket"
+        description: "Architecture"
         required: false
         default: "x86_64"
-        type: string
+        type: choice
+        options:
+          - "x86_64"
+          - "lib-32"
       start_line:
-        description: "Baris mulai pembacaan list"
+        description: "Iteration Start From"
         required: false
         default: "1"
         type: string
       max_repos:
-        description: "Batas maksimal repo diproses (0 = semua)"
+        description: "Total Build"
         required: false
         default: "0"
         type: string
       repo_prefix:
-        description: "Prefix nama repository target"
+        description: "Repository Prefix"
         required: false
         default: ""
         type: string
@@ -39,17 +47,17 @@ on:
         default: ""
         type: string
       sleep_sec:
-        description: "Jeda antar paket (detik)"
+        description: "Buildig Interval"
         required: false
         default: "1"
         type: string
       list_file:
-        description: "Path kustom file list (opsional)"
+        description: "Custom List Path"
         required: false
         default: ""
         type: string
       force:
-        description: "Force rebuild: hapus release & tag lama lalu buat ulang"
+        description: "Force Rebuild"
         required: false
         default: false
         type: boolean
