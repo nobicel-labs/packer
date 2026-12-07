@@ -13,9 +13,10 @@ on:
         default: "extra"
         type: choice
         options:
-          - "extra"
           - "core"
+          - "extra"
           - "cover"
+          - "distro"
       start_line:
         description: "Starting From"
         required: false
