@@ -17,6 +17,7 @@ pre_rep="${pre_rep:-${REPO_PREFIX:-}}"
 pre_tag="${pre_tag:-${RELEASE_TAG_PREFIX:-}}"
 gap_sec="${gap_sec:-${SLEEP_SEC:-1}}"
 list_fp="${list_fp:-${LIST_FILE:-}}"
+frc_bld="${frc_bld:-${FORCE_REBUILD:-0}}"
 
 gh_org="$(printf '%s' "$gh_org" | tr -d '\r\n' | xargs)"
 gh_tok="$(printf '%s' "$gh_tok" | tr -d '\r\n' | xargs)"
@@ -28,6 +29,7 @@ pre_rep="$(printf '%s' "$pre_rep" | tr -d '\r\n' | xargs)"
 pre_tag="$(printf '%s' "$pre_tag" | tr -d '\r\n' | xargs)"
 gap_sec="$(printf '%s' "$gap_sec" | tr -d '\r\n' | xargs)"
 list_fp="$(printf '%s' "$list_fp" | tr -d '\r\n' | xargs)"
+frc_bld="$(printf '%s' "$frc_bld" | tr -d '\r\n' | xargs)"
 
 tmp_dir="${TMPDIR:-/tmp}/radova-release-work"
 mkdir -p "$tmp_dir"
@@ -45,10 +47,17 @@ fi
 export GH_TOKEN="$gh_tok"
 export GITHUB_TOKEN="$gh_tok"
 
+is_yes() {
+  local val_in
+  val_in="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
+  [[ "$val_in" == "1" || "$val_in" == "true" || "$val_in" == "yes" ]]
+}
+
 trim_val() {
   local raw_in="$1"
-  raw_in="${raw_in//$'\r'/}"
-  raw_in="${raw_in//$'\n'/}"
+  raw_in="${raw_in//$''/}"
+  raw_in="${raw_in//$'
+'/}"
   echo "$raw_in" | xargs
 }
 
@@ -140,7 +149,7 @@ find_pkg() {
       local dir_ul="${m_url}/${rep_id}/os/${tgt_ar}/"
       local hit_fn
       hit_fn="$(curl -fsSL --max-time 15 "$dir_ul" 2>/dev/null \
-        | grep -oE "${pkg_nm}-[^\"'<>[:space:]]+\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
+        | grep -oE "${pkg_nm}-[^\"\'<>[:space:]]+\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
         | sort -V \
         | tail -n 1 || true)"
       if [[ -n "$hit_fn" ]]; then
@@ -167,7 +176,7 @@ init_rep() {
   echo "Repository '$ful_rp' not found, creating in organization '$gh_org'..."
   gh repo create "$ful_rp" \
     --public \
-    --description "Arch Linux package ${pkg_nm} (${rep_lb})" >/dev/null
+    --description "Arch Linux package ${pkg_nm}" >/dev/null
 }
 
 push_rel() {
@@ -187,6 +196,15 @@ push_rel() {
 
   init_rep "$ful_rp" "$pkg_nm" "$r_repo"
 
+  local tag_id="${pre_tag}${f_ver}"
+  if is_yes "$frc_bld"; then
+    rm -rf "${tmp_dir}/${tgt_rp}"
+    if gh release view "$tag_id" -R "$ful_rp" >/dev/null 2>&1; then
+      echo "Force rebuild enabled: deleting existing release '$tag_id' on '$ful_rp'..."
+      gh release delete "$tag_id" -R "$ful_rp" --yes --cleanup-tag || gh release delete "$tag_id" -R "$ful_rp" --yes
+    fi
+  fi
+
   local pkg_wd="${tmp_dir}/${tgt_rp}"
   rm -rf "$pkg_wd"
   mkdir -p "$pkg_wd"
@@ -198,16 +216,13 @@ push_rel() {
   local sum_fp="${arc_fp}.sha256"
   sha256sum "$arc_fp" > "$sum_fp"
 
-  local tag_id="${pre_tag}${f_ver}"
-  local rel_tt="${pkg_nm} ${f_ver} (${r_repo}/${arch_id})"
+  local rel_tt="${tgt_rp} ${f_ver}"
   local rel_nt
   rel_nt=$(cat <<EOF
-Automated Arch Linux package release for **${pkg_nm}**.
+Automated Arch Linux package release for **${tgt_rp}**.
 
-- **Package**: \`${pkg_nm}\`
+- **Package**: \`${tgt_rp}\`
 - **Version**: \`${f_ver}\`
-- **Repository**: \`${r_repo}\`
-- **Architecture**: \`${arch_id}\`
 - **Archive**: \`${f_name}\`
 EOF
 )
@@ -228,6 +243,18 @@ EOF
 }
 
 main() {
+  while [[ "$#" -ge 1 ]]; do
+    case "$1" in
+      --force|-f)
+        frc_bld="1"
+        shift
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+
   if [[ "$#" -ge 1 && -n "${1:-}" ]]; then
     local one_pk
     one_pk="$(trim_val "$1")"
