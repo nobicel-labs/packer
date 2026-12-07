@@ -13,15 +13,15 @@ on:
           - "radova-packs"
           - "ravens-packs"
       pack_name:
-        description: "Package Type"
+        description: "Package Group"
         required: true
         default: "extra"
         type: choice
         options:
+          - "all"
           - "core"
           - "extra"
-          - "cover"
-          - "distro"
+          - "radova"
       start_line:
         description: "Starting From"
         required: false

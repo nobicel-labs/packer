@@ -13,15 +13,15 @@ on:
           - "radova-packs"
           - "ravens-packs"
       pack_name:
-        description: "Pack List (extra, core, distro, multilib)"
+        description: "Pack Group"
         required: false
         default: "extra"
         type: choice
         options:
-          - "extra"
+          - "all"
           - "core"
-          - "distro"
-          - "multilib"
+          - "extra"
+          - "radova"
       arch:
         description: "Architecture"
         required: false
