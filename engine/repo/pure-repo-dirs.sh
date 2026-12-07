@@ -98,9 +98,19 @@ repo_delete_one() {
     raw_pkg="$(_repo_clean_pkg_name "$raw_pkg")"
     [[ -z "$raw_pkg" ]] && return 0
 
-    local sanitized_repo_name org_repo_name
+    local sanitized_repo_name org_repo_name repo_root target_dir
     sanitized_repo_name="$(_repo_sanitize_repo_name "$raw_pkg")"
     org_repo_name="${repo_name_prefixs}${sanitized_repo_name}"
+    repo_root="$(_repo_detect_repo_root)"
+
+    for target_dir in \
+        "${rep_base_dir:-${TMPDIR:-/tmp}/pool-repo-workspace/repos}/${REPO_LABEL:-extra}/${sanitized_repo_name}" \
+        "${repo_root}/${org_repo_name}"; do
+        if [[ -f "${target_dir}/configs/make.json" ]]; then
+            echo "Skipping deletion: found '${target_dir}/configs/make.json' for ${target_org}/${org_repo_name}"
+            return 0
+        fi
+    done
 
     _repo_delete_on_github_org_curl "$target_org" "$org_repo_name"
 }
