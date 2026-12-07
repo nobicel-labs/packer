@@ -36,7 +36,7 @@ jobs:
 
       - name: prepare system dependencies
         run: |
-          set -Eeuo pipefail
+          set -Eeuo pipefail` 
           trap 'printf "%s" "prepare system dependencies" > /tmp/boot_step.name; echo "Step [prepare system dependencies] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
 
           pacman -Syu --noconfirm

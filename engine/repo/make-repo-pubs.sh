@@ -396,7 +396,7 @@ push_rel() {
   local rel_tt="${pkg_nm} ${f_ver}"
   local rel_nt
   rel_nt=$(cat <<EOF
-Automated Arch Linux package release for **${pkg_nm}**.
+Automated Radova package release for **${pkg_nm}**.
 
 - **Package**: \`${pkg_nm}\`
 - **Version**: \`${f_ver}\`
