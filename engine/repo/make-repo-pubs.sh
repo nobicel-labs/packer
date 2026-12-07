@@ -46,7 +46,8 @@ export GITHUB_TOKEN="$gh_tok"
 
 trim_val() {
   local raw_in="$1"
-  raw_in="${raw_in//$''/}"
+  raw_in="${raw_in//$'
+'/}"
   raw_in="${raw_in//$'
 '/}"
   echo "$raw_in" | xargs
@@ -74,17 +75,22 @@ make_rep() {
 }
 
 find_lst() {
+  local raw_p
   if [[ -n "$list_fp" ]]; then
-    if [[ "$list_fp" == "$repo_dir"/* || "$list_fp" == /* ]]; then
-      echo "$list_fp"
+    raw_p="$list_fp"
+    raw_p="${raw_p#"$repo_dir"}"
+    raw_p="${raw_p#/}"
+    raw_p="${raw_p#"$repo_dir"/}"
+    if [[ "$raw_p" == /* ]]; then
+      echo "$raw_p"
     else
-      echo "$repo_dir/$list_fp"
+      echo "${repo_dir}/${raw_p}"
     fi
     return 0
   fi
 
-  local stg_fp="$repo_dir/staged/arch/${pack_id}.txt"
-  local leg_fp="$repo_dir/.git/pack/${pack_id}.txt"
+  local stg_fp="${repo_dir}/staged/arch/${pack_id}.txt"
+  local leg_fp="${repo_dir}/.git/pack/${pack_id}.txt"
 
   if [[ -f "$stg_fp" ]]; then
     echo "$stg_fp"
