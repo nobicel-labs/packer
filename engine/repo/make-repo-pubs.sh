@@ -46,8 +46,7 @@ export GITHUB_TOKEN="$gh_tok"
 
 trim_val() {
   local raw_in="$1"
-  raw_in="${raw_in//$'
-'/}"
+  raw_in="${raw_in//$''/}"
   raw_in="${raw_in//$'
 '/}"
   echo "$raw_in" | xargs
@@ -74,23 +73,42 @@ make_rep() {
   fi
 }
 
+strip_dup_root() {
+  local raw_p="$1"
+  local clean_r="${repo_dir#/}"
+  raw_p="$(printf '%s' "$raw_p" | tr -d '\r\n' | xargs)"
+
+  while [[ "$raw_p" == "${repo_dir}${repo_dir}"* || "$raw_p" == "${repo_dir}/${clean_r}"* ]]; do
+    if [[ "$raw_p" == "${repo_dir}/${clean_r}"* ]]; then
+      raw_p="${repo_dir}${raw_p#"${repo_dir}/${clean_r}"}"
+    else
+      raw_p="${raw_p#"$repo_dir"}"
+    fi
+  done
+
+  if [[ "$raw_p" == "${repo_dir}/${repo_dir}"* ]]; then
+    raw_p="${raw_p#"$repo_dir"}"
+  fi
+
+  printf '%s' "$raw_p"
+}
+
 find_lst() {
   local raw_p
   if [[ -n "$list_fp" ]]; then
-    raw_p="$list_fp"
-    raw_p="${raw_p#"$repo_dir"}"
-    raw_p="${raw_p#/}"
-    raw_p="${raw_p#"$repo_dir"/}"
-    if [[ "$raw_p" == /* ]]; then
-      echo "$raw_p"
+    raw_p="$(strip_dup_root "$list_fp")"
+    if [[ "$raw_p" == "$repo_dir"/* || "$raw_p" == /* ]]; then
+      strip_dup_root "$raw_p"
     else
-      echo "${repo_dir}/${raw_p}"
+      strip_dup_root "${repo_dir}/${raw_p}"
     fi
     return 0
   fi
 
-  local stg_fp="${repo_dir}/staged/arch/${pack_id}.txt"
-  local leg_fp="${repo_dir}/.git/pack/${pack_id}.txt"
+  local stg_fp
+  local leg_fp
+  stg_fp="$(strip_dup_root "${repo_dir}/staged/arch/${pack_id}.txt")"
+  leg_fp="$(strip_dup_root "${repo_dir}/.git/pack/${pack_id}.txt")"
 
   if [[ -f "$stg_fp" ]]; then
     echo "$stg_fp"
