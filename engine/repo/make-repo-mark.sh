@@ -182,67 +182,134 @@ _fill_readme_for_pkg() {
 import html
 import re
 import sys
-from bs4 import BeautifulSoup
+from html.parser import HTMLParser
 
 html_path, readme_path, pkg_name, repo_label = sys.argv[1:5]
 
 with open(html_path, "r", encoding="utf-8", errors="replace") as f:
     raw_html = f.read()
 
-soup = BeautifulSoup(raw_html, "html.parser")
 
 def clean_text(val: str) -> str:
     val = html.unescape(val or "")
     return re.sub(r"\s+", " ", val).strip()
 
-meta_map: dict[str, str] = {}
-for tr in soup.find_all("tr"):
-    th = tr.find("th")
-    td = tr.find("td")
-    if th and td:
-        key = clean_text(th.get_text(" ", strip=True)).rstrip(":").lower()
-        val = clean_text(td.get_text(" ", strip=True))
-        if key:
-            meta_map[key] = val
 
-dep_lists: dict[str, list[str]] = {
-    "deps": [],
-    "makedeps": [],
-    "optdeps": [],
-    "checkdeps": [],
-    "required_by": [],
-}
+class ArchPackageParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.meta_map: dict[str, str] = {}
+        self.dep_lists: dict[str, list[str]] = {
+            "deps": [],
+            "makedeps": [],
+            "optdeps": [],
+            "checkdeps": [],
+            "required_by": [],
+        }
 
-section_patterns = {
-    "deps": [r"^dependencies\s*\("],
-    "makedeps": [r"^make dependencies\s*\("],
-    "optdeps": [r"^optional dependencies\s*\("],
-    "checkdeps": [r"^check dependencies\s*\("],
-    "required_by": [r"^required by\s*\("],
-}
+        self._in_tr = False
+        self._in_th = False
+        self._in_td = False
+        self._th_buf: list[str] = []
+        self._td_buf: list[str] = []
 
-for heading in soup.find_all(["h2", "h3", "h4"]):
-    h_text = clean_text(heading.get_text(" ", strip=True)).lower()
-    matched_key = None
-    for key, patterns in section_patterns.items():
-        if any(re.match(p, h_text) for p in patterns):
-            matched_key = key
-            break
-    if not matched_key:
-        continue
+        self._in_heading = False
+        self._heading_buf: list[str] = []
+        self._active_dep_key: str | None = None
+        self._dep_depth = 0
+        self._in_li = False
+        self._li_buf: list[str] = []
 
-    container = heading.find_next_sibling(["ul", "div"])
-    if not container:
-        parent = heading.parent
-        container = parent.find_next_sibling(["ul", "div"]) if parent else None
+    @staticmethod
+    def _match_dep_key(heading_text: str) -> str | None:
+        h = clean_text(heading_text).lower()
+        patterns = {
+            "deps": r"^dependencies\s*\(",
+            "makedeps": r"^make dependencies\s*\(",
+            "optdeps": r"^optional dependencies\s*\(",
+            "checkdeps": r"^check dependencies\s*\(",
+            "required_by": r"^required by\s*\(",
+        }
+        for key, pat in patterns.items():
+            if re.match(pat, h):
+                return key
+        return None
 
-    if container:
-        items = []
-        for li in container.find_all("li"):
-            txt = clean_text(li.get_text(" ", strip=True))
-            if txt and txt not in items:
-                items.append(txt)
-        dep_lists[matched_key] = items
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t == "tr":
+            self._in_tr = True
+            self._th_buf = []
+            self._td_buf = []
+        elif self._in_tr and t == "th":
+            self._in_th = True
+        elif self._in_tr and t == "td":
+            self._in_td = True
+
+        if t in ("h2", "h3", "h4"):
+            self._in_heading = True
+            self._heading_buf = []
+
+        if self._active_dep_key is not None:
+            if t in ("ul", "div", "ol"):
+                self._dep_depth += 1
+            if t == "li" and self._dep_depth >= 1:
+                self._in_li = True
+                self._li_buf = []
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if self._in_th and t == "th":
+            self._in_th = False
+        elif self._in_td and t == "td":
+            self._in_td = False
+        elif self._in_tr and t == "tr":
+            key = clean_text(" ".join(self._th_buf)).rstrip(":").lower()
+            val = clean_text(" ".join(self._td_buf))
+            if key and key not in self.meta_map:
+                self.meta_map[key] = val
+            self._in_tr = False
+
+        if self._in_heading and t in ("h2", "h3", "h4"):
+            self._in_heading = False
+            matched = self._match_dep_key(" ".join(self._heading_buf))
+            if matched:
+                self._active_dep_key = matched
+                self._dep_depth = 0
+            elif self._active_dep_key is not None and self._dep_depth == 0:
+                self._active_dep_key = None
+
+        if self._active_dep_key is not None:
+            if self._in_li and t == "li":
+                item = clean_text(" ".join(self._li_buf))
+                if item and item not in self.dep_lists[self._active_dep_key]:
+                    self.dep_lists[self._active_dep_key].append(item)
+                self._in_li = False
+            elif t in ("ul", "div", "ol"):
+                if self._dep_depth > 0:
+                    self._dep_depth -= 1
+                if self._dep_depth == 0 and t == "ul":
+                    self._active_dep_key = None
+
+    def handle_data(self, data: str) -> None:
+        if self._in_th:
+            self._th_buf.append(data)
+        elif self._in_td:
+            self._td_buf.append(data)
+
+        if self._in_heading:
+            self._heading_buf.append(data)
+
+        if self._in_li:
+            self._li_buf.append(data)
+
+
+parser = ArchPackageParser()
+parser.feed(raw_html)
+parser.close()
+
+meta_map = parser.meta_map
+dep_lists = parser.dep_lists
 
 description = meta_map.get("description") or f"{repo_label} package {pkg_name}"
 package_lead = f"Arch Linux `x86_64` package from `{repo_label}`"
@@ -293,10 +360,10 @@ dep_lines = [
 ]
 
 for idx in range(max_rows):
-    row_vals = []
-    for c in cols:
-        items = dep_lists[c]
-        row_vals.append(items[idx] if idx < len(items) else "-")
+    row_vals = [
+        dep_lists[c][idx] if idx < len(dep_lists[c]) else "-"
+        for c in cols
+    ]
     dep_lines.append(
         f"| {row_vals[0]} | {row_vals[1]} | {row_vals[2]} | {row_vals[3]} | {row_vals[4]} |"
     )
@@ -332,9 +399,10 @@ _fill_run_staged_pack() {
         exit 1
     fi
 
+    mapfile -t lines < <(sed -n "${start_idx},\$p" "$list_file")
     processed=0
 
-    while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    for raw_line in "${lines[@]:-}"; do
         clean_pkg="$(_fill_clean_pkg_name "$raw_line")"
         [[ -z "$clean_pkg" || "$clean_pkg" == \#* ]] && continue
 
@@ -349,7 +417,7 @@ _fill_run_staged_pack() {
         if (( SLEEP_SEC > 0 )); then
             sleep "$SLEEP_SEC"
         fi
-    done < <(sed -n "${start_idx},\$p" "$list_file")
+    done
 
     echo "Completed README batch: processed ${processed} packages from ${list_file}."
 
