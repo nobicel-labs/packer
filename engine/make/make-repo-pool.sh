@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
-# Create a single GitHub org repo via curl by cloning rozard-labs/posture template
+# Create and push GitHub Organization repositories from package names using template
 
 set -euo pipefail
 
-git_dir_path="$(git rev-parse --git-dir 2>/dev/null || true)"
-rep_base_dir="${rep_base_dir:-${git_dir_path:-../../.git}/repos}"
+ws_root="${TMPDIR:-/tmp}/pool-repo-workspace"
+rep_base_dir="${rep_base_dir:-${ws_root}/repos}"
 
 template_dir="${template_dir:-}"
 template_url="${template_url:-https://github.com/rozard-labs/posture.git}"
@@ -14,13 +14,13 @@ repos_branch="${repos_branch:-main}"
 git_author_names="${git_author_names:-Al Muhdil Karim}"
 git_author_email="${git_author_email:-null@yuros.org}"
 git_cores_branch="${git_cores_branch:-main}"
-git_auto_pushing="${git_auto_pushing:-false}"
+git_auto_pushing="${git_auto_pushing:-true}"
 
-github_orgs_names="${github_orgs_names:-}"
+github_orgs_names="${github_orgs_names:-${github_repo_owner:-}}"
 github_repo_token="${github_repo_token:-}"
 repo_name_prefixs="${repo_name_prefixs:-}"
 repo_private_stat="${repo_private_stat:-false}"
-fetch_arch_desc="${fetch_arch_desc:-true}"
+fetch_arch_desc="${fetch_arch_desc:-false}"
 
 _repo_require_curl() {
     if ! command -v curl >/dev/null 2>&1; then
@@ -92,7 +92,7 @@ _repo_fetch_arch_desc() {
 }
 
 _repo_prepare_template() {
-    local cache_dir="${rep_base_dir}/.template-cache"
+    local cache_dir="${ws_root}/template-cache"
 
     if [[ -n "$template_dir" ]]; then
         if [[ ! -d "$template_dir" ]]; then
@@ -120,10 +120,10 @@ _repo_prepare_template() {
 }
 
 _repo_create_on_github_org_curl() {
-    local repo_name="$1"
-    local description="$2"
+    local org_name="$1"
+    local repo_name="$2"
+    local description="$3"
 
-    [[ -z "$github_orgs_names" || -z "$github_repo_token" ]] && return 0
     _repo_require_curl
 
     local attempt=1
@@ -144,30 +144,30 @@ _repo_create_on_github_org_curl() {
             -H "Authorization: Bearer ${github_repo_token}" \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/orgs/${github_orgs_names}/repos" \
+            "https://api.github.com/orgs/${org_name}/repos" \
             -d "$payload") || status_code="000"
 
         case "$status_code" in
             201)
                 rm -f "$response_file" "$header_file"
-                echo "Created GitHub repo: ${github_orgs_names}/${repo_name}"
+                echo "Created GitHub org repo: ${org_name}/${repo_name}"
                 return 0
                 ;;
             422)
                 rm -f "$response_file" "$header_file"
-                echo "GitHub repo already exists (422): ${github_orgs_names}/${repo_name}"
+                echo "GitHub org repo already exists (422): ${org_name}/${repo_name}"
                 return 0
                 ;;
             429|403|500|502|503|504|000)
                 retry_after=$(awk -F': ' 'tolower($1)=="retry-after"{gsub(/\r/,"");print $2}' "$header_file" | tail -n1)
                 rm -f "$response_file" "$header_file"
                 local wait_sec="${retry_after:-$((attempt * 5))}"
-                echo "Rate/server limit ($status_code) for ${github_orgs_names}/${repo_name}; sleeping ${wait_sec}s (attempt ${attempt}/${max_attempts})" >&2
+                echo "Rate/server limit ($status_code) for ${org_name}/${repo_name}; sleeping ${wait_sec}s (attempt ${attempt}/${max_attempts})" >&2
                 sleep "$wait_sec"
                 attempt=$((attempt + 1))
                 ;;
             *)
-                echo "Failed creating ${github_orgs_names}/${repo_name} (HTTP ${status_code}):" >&2
+                echo "Failed creating ${org_name}/${repo_name} (HTTP ${status_code}):" >&2
                 cat "$response_file" >&2
                 rm -f "$response_file" "$header_file"
                 return 1
@@ -175,18 +175,17 @@ _repo_create_on_github_org_curl() {
         esac
     done
 
-    echo "Exceeded max retries creating ${github_orgs_names}/${repo_name}" >&2
+    echo "Exceeded max retries creating ${org_name}/${repo_name}" >&2
     return 1
 }
 
 _repo_push_to_github_org() {
-    local local_repo_dir="$1"
-    local repo_name="$2"
+    local org_name="$1"
+    local local_repo_dir="$2"
+    local repo_name="$3"
     local remote_url
 
-    [[ -z "$github_orgs_names" || -z "$github_repo_token" ]] && return 0
-
-    remote_url="https://x-access-token:${github_repo_token}@github.com/${github_orgs_names}/${repo_name}.git"
+    remote_url="https://x-access-token:${github_repo_token}@github.com/${org_name}/${repo_name}.git"
 
     if git -C "$local_repo_dir" remote get-url origin >/dev/null 2>&1; then
         git -C "$local_repo_dir" remote set-url origin "$remote_url"
@@ -196,7 +195,7 @@ _repo_push_to_github_org() {
 
     if [[ "$git_auto_pushing" == "true" ]]; then
         git -C "$local_repo_dir" push -u origin "$git_cores_branch" --quiet
-        echo "Pushed ${local_repo_dir} -> ${github_orgs_names}/${repo_name}"
+        echo "Pushed initial template -> ${org_name}/${repo_name}"
     fi
 }
 
@@ -204,6 +203,17 @@ repo_make_one() {
     local raw_pkg="$1"
     local repo_label="${2:-extra}"
     local dest_dir="${3:-}"
+
+    local target_org="${github_orgs_names:-${github_repo_owner:-}}"
+    if [[ -z "$target_org" ]]; then
+        echo "Error: target GitHub organization is empty." >&2
+        return 1
+    fi
+
+    if [[ -z "${github_repo_token:-}" ]]; then
+        echo "Error: github_repo_token (ORGZ_TOKEN) is required to create organization repositories." >&2
+        return 1
+    fi
 
     raw_pkg="$(_repo_clean_pkg_name "$raw_pkg")"
     if [[ -z "$raw_pkg" ]]; then
@@ -252,14 +262,18 @@ repo_make_one() {
     git -C "$dest_dir" commit -q -m "chore: init ${raw_pkg} (${repo_label})"
 
     local org_repo_name="${repo_name_prefixs}${sanitized_repo_name}"
-    if [[ -n "$github_orgs_names" && -n "$github_repo_token" ]]; then
-        local repo_desc
-        repo_desc="$(_repo_fetch_arch_desc "$raw_pkg" "$repo_label")"
-        _repo_create_on_github_org_curl "$org_repo_name" "$repo_desc"
-        _repo_push_to_github_org "$dest_dir" "$org_repo_name"
+    local repo_desc
+    repo_desc="$(_repo_fetch_arch_desc "$raw_pkg" "$repo_label")"
+
+    if _repo_create_on_github_org_curl "$target_org" "$org_repo_name" "$repo_desc" \
+        && _repo_push_to_github_org "$target_org" "$dest_dir" "$org_repo_name"; then
+        rm -rf "$dest_dir"
+    else
+        rm -rf "$dest_dir"
+        return 1
     fi
 
-    echo "Done: pkg='${raw_pkg}' -> repo='${org_repo_name}' (${repo_label}) at '${dest_dir}'"
+    echo "Done: pkg='${raw_pkg}' -> org repo '${target_org}/${org_repo_name}' (${repo_label})"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
