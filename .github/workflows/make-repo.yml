@@ -111,10 +111,7 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
 
-          chmod +x engine/repo/make-pool-repo.sh engine/repo/make-repo-batch.sh engine/help/tele.sh engine/help/wait-taks-help.sh
-          source engine/repo/make-pool-repo.sh
-          source engine/help/send-tele-sign.sh
-          source engine/help/wait-taks-help.sh
+          chmod +x engine/repo/make-repo-batch.sh
           source engine/repo/make-repo-batch.sh
 
           repo_run_safe_batch
