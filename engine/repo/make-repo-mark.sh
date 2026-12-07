@@ -3,8 +3,8 @@
 
 set -euo pipefail
 
-FILL_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-ENGINE_DIR="${ENGINE_DIR:-$(cd -- "${FILL_SCRIPT_DIR}/.." && pwd)}"
+MARK_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ENGINE_DIR="${ENGINE_DIR:-$(cd -- "${MARK_SCRIPT_DIR}/.." && pwd)}"
 
 ws_root="${TMPDIR:-/tmp}/pool-repo-workspace"
 rep_base_dir="${rep_base_dir:-${ws_root}/repos}"
@@ -28,19 +28,14 @@ if ! command -v curl >/dev/null 2>&1; then
     exit 1
 fi
 
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "Error: python3 is required." >&2
-    exit 1
-fi
-
-_fill_clean_pkg_name() {
+_mark_clean_pkg_name() {
     local name="$1"
     printf '%s' "$name" | tr -d '\r' | xargs
 }
 
-_fill_sanitize_repo_name() {
+_mark_sanitize_repo_name() {
     local name="$1"
-    name="$(_fill_clean_pkg_name "$name")"
+    name="$(_mark_clean_pkg_name "$name")"
 
     name="$(printf '%s' "$name" | sed -E 's/\++/ -plus- /g; s/[^A-Za-z0-9._-]+/-/g')"
     name="$(printf '%s' "$name" | xargs | tr ' ' '-')"
@@ -49,9 +44,9 @@ _fill_sanitize_repo_name() {
     printf '%s' "$name"
 }
 
-_fill_detect_repo_root() {
+_mark_detect_repo_root() {
     local repo_root
-    repo_root="$(git -C "$FILL_SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+    repo_root="$(git -C "$MARK_SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
     if [[ -n "$repo_root" ]]; then
         printf '%s' "$repo_root"
         return 0
@@ -59,14 +54,14 @@ _fill_detect_repo_root() {
     (cd -- "${ENGINE_DIR}/.." && pwd)
 }
 
-_fill_detect_default_org() {
+_mark_detect_default_org() {
     if [[ -n "${GITHUB_REPOSITORY_OWNER:-}" ]]; then
         printf '%s' "$GITHUB_REPOSITORY_OWNER"
         return 0
     fi
 
     local repo_root remote_url
-    repo_root="$(_fill_detect_repo_root)"
+    repo_root="$(_mark_detect_repo_root)"
     remote_url="$(git -C "$repo_root" remote get-url origin 2>/dev/null || true)"
     if [[ "$remote_url" =~ github\.com[:/]([^/]+)/[^/]+(\.git)?$ ]]; then
         printf '%s' "${BASH_REMATCH[1]}"
@@ -74,7 +69,7 @@ _fill_detect_default_org() {
     fi
 }
 
-_fill_resolve_pack_list_file() {
+_mark_resolve_pack_list_file() {
     local repo_root="$1"
     local pack_name="$2"
 
@@ -99,19 +94,20 @@ _fill_resolve_pack_list_file() {
     printf '%s' "$staged_file"
 }
 
-_fill_has_make_json() {
+_mark_has_make_json() {
     local pkg_name="$1"
     local repo_label="$2"
-    local sanitized_name org_repo_name target_org readme_dir
+    local sanitized_name org_repo_name target_org readme_dir repo_root
 
-    sanitized_name="$(_fill_sanitize_repo_name "$pkg_name")"
+    sanitized_name="$(_mark_sanitize_repo_name "$pkg_name")"
     org_repo_name="${repo_name_prefixs}${sanitized_name}"
     readme_dir="$(dirname -- "$README_FILE")"
+    repo_root="$(_mark_detect_repo_root)"
 
     local local_candidates=(
         "${readme_dir}/configs/make.json"
         "${rep_base_dir}/${repo_label}/${sanitized_name}/configs/make.json"
-        "$(_fill_detect_repo_root)/${org_repo_name}/configs/make.json"
+        "${repo_root}/${org_repo_name}/configs/make.json"
     )
 
     local candidate
@@ -122,7 +118,7 @@ _fill_has_make_json() {
         fi
     done
 
-    target_org="${github_orgs_names:-${GH_ORG:-$(_fill_detect_default_org || true)}}"
+    target_org="${github_orgs_names:-${GH_ORG:-$(_mark_detect_default_org || true)}}"
     if [[ -n "$target_org" && -n "$github_repo_token" ]]; then
         local status_code
         status_code=$(curl -sS -o /dev/null -w "%{http_code}" \
@@ -140,11 +136,84 @@ _fill_has_make_json() {
     return 1
 }
 
-_fill_readme_for_pkg() {
+_mark_strip_tags_and_unescape() {
+    sed -E 's/<[^>]+>//g' \
+        | sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g; s/&nbsp;/ /g' \
+        | tr -s '[:space:]' ' ' \
+        | xargs
+}
+
+_mark_extract_meta_field() {
+    local html_file="$1"
+    local label="$2"
+    local fallback="${3:--}"
+    local val
+
+    val="$(tr '\n' ' ' < "$html_file" \
+        | sed -n "s/.*<th[^>]*>[[:space:]]*${label}[[:space:]]*<\/th>[[:space:]]*<td[^>]*>\(.*\)<\/td>.*/\1/p" \
+        | sed -E 's/<\/td>.*$//' \
+        | _mark_strip_tags_and_unescape)"
+
+    if [[ -z "$val" ]]; then
+        printf '%s' "$fallback"
+    else
+        printf '%s' "$val"
+    fi
+}
+
+_mark_extract_dep_section() {
+    local html_file="$1"
+    local heading_prefix="$2"
+    local out_file="$3"
+
+    : > "$out_file"
+
+    awk -v prefix="$heading_prefix" '
+        BEGIN {
+            IGNORECASE = 1
+            in_sec = 0
+            in_ul = 0
+        }
+        /<h[234][^>]*>/ {
+            line = $0
+            gsub(/<[^>]+>/, "", line)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+            if (index(tolower(line), tolower(prefix)) == 1) {
+                in_sec = 1
+                next
+            } else if (in_sec == 1 && in_ul == 0) {
+                exit
+            }
+        }
+        in_sec == 1 && /<ul[^>]*>/ {
+            in_ul = 1
+        }
+        in_sec == 1 && in_ul == 1 {
+            print $0
+        }
+        in_sec == 1 && in_ul == 1 && /<\/ul>/ {
+            exit
+        }
+    ' "$html_file" \
+    | tr '\n' ' ' \
+    | grep -oE '<li[^>]*>.*?</li>' \
+    | while IFS= read -r li_html; do
+        item="$(printf '%s' "$li_html" | _mark_strip_tags_and_unescape)"
+        if [[ -n "$item" ]] && ! grep -qxF -- "$item" "$out_file" 2>/dev/null; then
+            printf '%s\n' "$item" >> "$out_file"
+        fi
+    done || true
+}
+
+_mark_escape_sed_repl() {
+    printf '%s' "$1" | sed -e 's/[&|]/\\&/g'
+}
+
+_mark_readme_for_pkg() {
     local pkg_name="$1"
     local repo_label="$2"
 
-    pkg_name="$(_fill_clean_pkg_name "$pkg_name")"
+    pkg_name="$(_mark_clean_pkg_name "$pkg_name")"
     [[ -z "$pkg_name" ]] && return 0
 
     if [[ ! -f "$README_FILE" ]]; then
@@ -152,13 +221,13 @@ _fill_readme_for_pkg() {
         return 1
     fi
 
-    if _fill_has_make_json "$pkg_name" "$repo_label"; then
+    if _mark_has_make_json "$pkg_name" "$repo_label"; then
         return 0
     fi
 
-    local tmp_html
+    local tmp_html=""
     tmp_html="$(mktemp)"
-    trap 'rm -f "$tmp_html"' RETURN
+    trap '[[ -n "${tmp_html:-}" ]] && rm -f -- "$tmp_html"' RETURN
 
     local fetched_repo=""
     local candidate_repo url
@@ -178,220 +247,148 @@ _fill_readme_for_pkg() {
         return 0
     fi
 
-    python3 - "$tmp_html" "$README_FILE" "$pkg_name" "$fetched_repo" <<'PY'
-import html
-import re
-import sys
-from html.parser import HTMLParser
+    local description package_lead architecture repository upstream licenses
+    local maintainers package_size installed_size last_build signature_date last_updated
 
-html_path, readme_path, pkg_name, repo_label = sys.argv[1:5]
+    description="$(_mark_extract_meta_field "$tmp_html" "Description:" "${fetched_repo} package ${pkg_name}")"
+    package_lead="Arch Linux \`x86_64\` package from \`${fetched_repo}\`"
+    architecture="$(_mark_extract_meta_field "$tmp_html" "Architecture:" "x86_64")"
+    repository="$fetched_repo"
+    upstream="$(_mark_extract_meta_field "$tmp_html" "Upstream URL:" "-")"
+    licenses="$(_mark_extract_meta_field "$tmp_html" "Licenses:" "-")"
+    maintainers="$(_mark_extract_meta_field "$tmp_html" "Maintainers:" "-")"
+    package_size="$(_mark_extract_meta_field "$tmp_html" "Package Size:" "-")"
+    installed_size="$(_mark_extract_meta_field "$tmp_html" "Installed Size:" "-")"
+    last_build="$(_mark_extract_meta_field "$tmp_html" "Build Date:" "-")"
+    signature_date="$(_mark_extract_meta_field "$tmp_html" "Signature Date:" "-")"
+    last_updated="$(_mark_extract_meta_field "$tmp_html" "Last Updated:" "-")"
 
-with open(html_path, "r", encoding="utf-8", errors="replace") as f:
-    raw_html = f.read()
+    local f_deps f_makedeps f_optdeps f_checkdeps f_reqby
+    f_deps="$(mktemp)"
+    f_makedeps="$(mktemp)"
+    f_optdeps="$(mktemp)"
+    f_checkdeps="$(mktemp)"
+    f_reqby="$(mktemp)"
+    trap '[[ -n "${tmp_html:-}" ]] && rm -f -- "$tmp_html" "$f_deps" "$f_makedeps" "$f_optdeps" "$f_checkdeps" "$f_reqby"' RETURN
 
+    _mark_extract_dep_section "$tmp_html" "Dependencies (" "$f_deps"
+    _mark_extract_dep_section "$tmp_html" "Make Dependencies (" "$f_makedeps"
+    _mark_extract_dep_section "$tmp_html" "Optional Dependencies (" "$f_optdeps"
+    _mark_extract_dep_section "$tmp_html" "Check Dependencies (" "$f_checkdeps"
+    _mark_extract_dep_section "$tmp_html" "Required By (" "$f_reqby"
 
-def clean_text(val: str) -> str:
-    val = html.unescape(val or "")
-    return re.sub(r"\s+", " ", val).strip()
+    local c_deps c_makedeps c_optdeps c_checkdeps c_reqby max_rows
+    c_deps="$(wc -l < "$f_deps")"
+    c_makedeps="$(wc -l < "$f_makedeps")"
+    c_optdeps="$(wc -l < "$f_optdeps")"
+    c_checkdeps="$(wc -l < "$f_checkdeps")"
+    c_reqby="$(wc -l < "$f_reqby")"
 
+    max_rows="$c_deps"
+    for cnt in "$c_makedeps" "$c_optdeps" "$c_checkdeps" "$c_reqby"; do
+        if (( cnt > max_rows )); then
+            max_rows="$cnt"
+        fi
+    done
 
-class ArchPackageParser(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.meta_map: dict[str, str] = {}
-        self.dep_lists: dict[str, list[str]] = {
-            "deps": [],
-            "makedeps": [],
-            "optdeps": [],
-            "checkdeps": [],
-            "required_by": [],
-        }
+    local meta_file dep_file out_file
+    meta_file="$(mktemp)"
+    dep_file="$(mktemp)"
+    out_file="$(mktemp)"
+    trap '[[ -n "${tmp_html:-}" ]] && rm -f -- "$tmp_html" "$f_deps" "$f_makedeps" "$f_optdeps" "$f_checkdeps" "$f_reqby" "$meta_file" "$dep_file" "$out_file"' RETURN
 
-        self._in_tr = False
-        self._in_th = False
-        self._in_td = False
-        self._th_buf: list[str] = []
-        self._td_buf: list[str] = []
-
-        self._in_heading = False
-        self._heading_buf: list[str] = []
-        self._active_dep_key: str | None = None
-        self._dep_depth = 0
-        self._in_li = False
-        self._li_buf: list[str] = []
-
-    @staticmethod
-    def _match_dep_key(heading_text: str) -> str | None:
-        h = clean_text(heading_text).lower()
-        patterns = {
-            "deps": r"^dependencies\s*\(",
-            "makedeps": r"^make dependencies\s*\(",
-            "optdeps": r"^optional dependencies\s*\(",
-            "checkdeps": r"^check dependencies\s*\(",
-            "required_by": r"^required by\s*\(",
-        }
-        for key, pat in patterns.items():
-            if re.match(pat, h):
-                return key
-        return None
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        t = tag.lower()
-        if t == "tr":
-            self._in_tr = True
-            self._th_buf = []
-            self._td_buf = []
-        elif self._in_tr and t == "th":
-            self._in_th = True
-        elif self._in_tr and t == "td":
-            self._in_td = True
-
-        if t in ("h2", "h3", "h4"):
-            self._in_heading = True
-            self._heading_buf = []
-
-        if self._active_dep_key is not None:
-            if t in ("ul", "div", "ol"):
-                self._dep_depth += 1
-            if t == "li" and self._dep_depth >= 1:
-                self._in_li = True
-                self._li_buf = []
-
-    def handle_endtag(self, tag: str) -> None:
-        t = tag.lower()
-        if self._in_th and t == "th":
-            self._in_th = False
-        elif self._in_td and t == "td":
-            self._in_td = False
-        elif self._in_tr and t == "tr":
-            key = clean_text(" ".join(self._th_buf)).rstrip(":").lower()
-            val = clean_text(" ".join(self._td_buf))
-            if key and key not in self.meta_map:
-                self.meta_map[key] = val
-            self._in_tr = False
-
-        if self._in_heading and t in ("h2", "h3", "h4"):
-            self._in_heading = False
-            matched = self._match_dep_key(" ".join(self._heading_buf))
-            if matched:
-                self._active_dep_key = matched
-                self._dep_depth = 0
-            elif self._active_dep_key is not None and self._dep_depth == 0:
-                self._active_dep_key = None
-
-        if self._active_dep_key is not None:
-            if self._in_li and t == "li":
-                item = clean_text(" ".join(self._li_buf))
-                if item and item not in self.dep_lists[self._active_dep_key]:
-                    self.dep_lists[self._active_dep_key].append(item)
-                self._in_li = False
-            elif t in ("ul", "div", "ol"):
-                if self._dep_depth > 0:
-                    self._dep_depth -= 1
-                if self._dep_depth == 0 and t == "ul":
-                    self._active_dep_key = None
-
-    def handle_data(self, data: str) -> None:
-        if self._in_th:
-            self._th_buf.append(data)
-        elif self._in_td:
-            self._td_buf.append(data)
-
-        if self._in_heading:
-            self._heading_buf.append(data)
-
-        if self._in_li:
-            self._li_buf.append(data)
-
-
-parser = ArchPackageParser()
-parser.feed(raw_html)
-parser.close()
-
-meta_map = parser.meta_map
-dep_lists = parser.dep_lists
-
-description = meta_map.get("description") or f"{repo_label} package {pkg_name}"
-package_lead = f"Arch Linux `x86_64` package from `{repo_label}`"
-architecture = meta_map.get("architecture") or "x86_64"
-repository = repo_label
-upstream = meta_map.get("upstream url") or "-"
-licenses = meta_map.get("licenses") or "-"
-maintainers = meta_map.get("maintainers") or "-"
-package_size = meta_map.get("package size") or "-"
-installed_size = meta_map.get("installed size") or "-"
-last_build = meta_map.get("build date") or "-"
-signature_date = meta_map.get("signature date") or "-"
-last_updated = meta_map.get("last updated") or "-"
-
-with open(readme_path, "r", encoding="utf-8") as f:
-    content = f.read()
-
-content = content.replace("[PACKAGE_NAME]", pkg_name)
-content = content.replace("[PACKAGE_LEAD]", package_lead)
-content = content.replace("[PACKAGE_DESCRIPTION]", description)
-
-meta_table = f"""| Meta              | Description   |
+    cat > "$meta_file" <<EOF
+| Meta              | Description   |
 |-------------------|---------------|
-| Architecture      | {architecture} |
-| Repository        | {repository} |
-| Upstream          | {upstream} |
-| License(s)        | {licenses} |
-| Maintainers       | {maintainers} |
-| Package Size      | {package_size} |
-| Installed Sise    | {installed_size} |
-| Last Buid         | {last_build} |
-| Signature Date    | {signature_date} |
-| Last Updated      | {last_updated} |"""
+| Architecture      | ${architecture} |
+| Repository        | ${repository} |
+| Upstream          | ${upstream} |
+| License(s)        | ${licenses} |
+| Maintainers       | ${maintainers} |
+| Package Size      | ${package_size} |
+| Installed Sise    | ${installed_size} |
+| Last Buid         | ${last_build} |
+| Signature Date    | ${signature_date} |
+| Last Updated      | ${last_updated} |
+EOF
 
-content = re.sub(
-    r"\| Meta\s*\| Description\s*\|[\s\S]*?(?=\n\s*\n|\n\| Dependencies|\Z)",
-    meta_table,
-    content,
-    count=1,
-)
+    {
+        echo "| Dependencies      | Make Dependencies   | Optional Dependencies | Check Dependencies  | Required By  |"
+        echo "|-------------------|---------------------|-----------------------| --------------------| -------------|"
+        for (( i = 1; i <= max_rows; i++ )); do
+            v1="$(sed -n "${i}p" "$f_deps")"
+            v2="$(sed -n "${i}p" "$f_makedeps")"
+            v3="$(sed -n "${i}p" "$f_optdeps")"
+            v4="$(sed -n "${i}p" "$f_checkdeps")"
+            v5="$(sed -n "${i}p" "$f_reqby")"
+            [[ -z "$v1" ]] && v1="-"
+            [[ -z "$v2" ]] && v2="-"
+            [[ -z "$v3" ]] && v3="-"
+            [[ -z "$v4" ]] && v4="-"
+            [[ -z "$v5" ]] && v5="-"
+            printf '| %s | %s | %s | %s | %s |\n' "$v1" "$v2" "$v3" "$v4" "$v5"
+        done
+    } > "$dep_file"
 
-cols = ["deps", "makedeps", "optdeps", "checkdeps", "required_by"]
-max_rows = max((len(dep_lists[c]) for c in cols), default=0)
+    local esc_pkg esc_lead esc_desc
+    esc_pkg="$(_mark_escape_sed_repl "$pkg_name")"
+    esc_lead="$(_mark_escape_sed_repl "$package_lead")"
+    esc_desc="$(_mark_escape_sed_repl "$description")"
 
-dep_lines = [
-    "| Dependencies      | Make Dependencies   | Optional Dependencies | Check Dependencies  | Required By  |",
-    "|-------------------|---------------------|-----------------------| --------------------| -------------|",
-]
+    sed -e "s|\[PACKAGE_NAME\]|${esc_pkg}|g" \
+        -e "s|\[PACKAGE_LEAD\]|${esc_lead}|g" \
+        -e "s|\[PACKAGE_DESCRIPTION\]|${esc_desc}|g" \
+        "$README_FILE" > "$out_file"
 
-for idx in range(max_rows):
-    row_vals = [
-        dep_lists[c][idx] if idx < len(dep_lists[c]) else "-"
-        for c in cols
-    ]
-    dep_lines.append(
-        f"| {row_vals[0]} | {row_vals[1]} | {row_vals[2]} | {row_vals[3]} | {row_vals[4]} |"
-    )
+    awk -v meta_path="$meta_file" -v dep_path="$dep_file" '
+        BEGIN {
+            while ((getline line < meta_path) > 0) {
+                meta_block = (meta_block == "" ? line : meta_block "\n" line)
+            }
+            close(meta_path)
 
-dep_table = "\n".join(dep_lines)
+            while ((getline line < dep_path) > 0) {
+                dep_block = (dep_block == "" ? line : dep_block "\n" line)
+            }
+            close(dep_path)
 
-content = re.sub(
-    r"\| Dependencies\s*\| Make Dependencies\s*\| Optional Dependencies\s*\| Check Dependencies\s*\| Required By\s*\|\n\|[-|\s]+\|\n(?:\|[^\n]*\n?)*",
-    dep_table + "\n",
-    content,
-    count=1,
-)
+            in_meta = 0
+            in_dep = 0
+        }
+        /^\| Meta[[:space:]]+\| Description[[:space:]]+\|/ {
+            print meta_block
+            in_meta = 1
+            next
+        }
+        in_meta == 1 {
+            if ($0 ~ /^\|/) next
+            in_meta = 0
+        }
+        /^\| Dependencies[[:space:]]+\| Make Dependencies[[:space:]]+\|/ {
+            print dep_block
+            in_dep = 1
+            next
+        }
+        in_dep == 1 {
+            if ($0 ~ /^\|/) next
+            in_dep = 0
+        }
+        {
+            print $0
+        }
+    ' "$out_file" > "$README_FILE"
 
-with open(readme_path, "w", encoding="utf-8") as f:
-    f.write(content)
-
-print(f"Updated {readme_path} for '{pkg_name}' ({max_rows} dep rows) from https://archlinux.org/packages/{repo_label}/x86_64/{pkg_name}/")
-PY
+    echo "Updated ${README_FILE} for '${pkg_name}' (${max_rows} dep rows) from https://archlinux.org/packages/${fetched_repo}/x86_64/${pkg_name}/"
 }
 
-_fill_run_staged_pack() {
+_mark_run_staged_pack() {
     local pack_name="${1:-$PACK_NAME}"
     local start_idx="${2:-$START_LINE}"
     local max_count="${3:-$MAX_REPOS}"
 
     local repo_root list_file repo_label processed clean_pkg
-    repo_root="$(_fill_detect_repo_root)"
-    list_file="$(_fill_resolve_pack_list_file "$repo_root" "$pack_name")"
+    repo_root="$(_mark_detect_repo_root)"
+    list_file="$(_mark_resolve_pack_list_file "$repo_root" "$pack_name")"
     repo_label="${REPO_LABEL:-$(basename "$list_file" .txt)}"
 
     if [[ ! -f "$list_file" ]]; then
@@ -403,7 +400,7 @@ _fill_run_staged_pack() {
     processed=0
 
     for raw_line in "${lines[@]:-}"; do
-        clean_pkg="$(_fill_clean_pkg_name "$raw_line")"
+        clean_pkg="$(_mark_clean_pkg_name "$raw_line")"
         [[ -z "$clean_pkg" || "$clean_pkg" == \#* ]] && continue
 
         if (( max_count > 0 && processed >= max_count )); then
@@ -411,7 +408,7 @@ _fill_run_staged_pack() {
             break
         fi
 
-        _fill_readme_for_pkg "$clean_pkg" "$repo_label"
+        _mark_readme_for_pkg "$clean_pkg" "$repo_label"
         processed=$((processed + 1))
 
         if (( SLEEP_SEC > 0 )); then
@@ -437,8 +434,8 @@ _fill_run_staged_pack() {
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     if [[ -n "${1:-}" ]]; then
-        _fill_readme_for_pkg "$1" "${2:-$PACK_NAME}"
+        _mark_readme_for_pkg "$1" "${2:-$PACK_NAME}"
     else
-        _fill_run_staged_pack "$PACK_NAME" "$START_LINE" "$MAX_REPOS"
+        _mark_run_staged_pack "$PACK_NAME" "$START_LINE" "$MAX_REPOS"
     fi
 fi

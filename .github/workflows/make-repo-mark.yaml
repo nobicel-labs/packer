@@ -1,4 +1,4 @@
-name: Make Repo Page
+name: Make Repo Mark
 
 on:
   workflow_dispatch:
@@ -34,7 +34,7 @@ on:
       commit_changes:
         description: "Commit and push README changes?"
         required: false
-        default: "true"
+        default: "false"
         type: choice
         options:
           - "true"
@@ -44,13 +44,19 @@ permissions:
   contents: write
 
 jobs:
-  fill-readme:
+  make-repo-mark:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Fill README from staged packages
+      - name: Install required utilities
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends curl gawk sed grep coreutils ca-certificates
+
+      - name: Populate README from staged packages
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
           github_repo_token: ${{ secrets.ORGZ_TOKEN }}
