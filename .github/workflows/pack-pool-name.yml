@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       sync_db:
-        description: "Sync database pacman (yes/no)?"
+        description: "Sync Database"
         required: false
         default: "yes"
         type: choice
@@ -12,7 +12,7 @@ on:
           - "yes"
           - "no"
       commit_changes:
-        description: "Commit dan push hasil staged/arch ke repository?"
+        description: "Push Changes"
         required: false
         default: "true"
         type: choice

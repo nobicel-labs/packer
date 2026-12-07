@@ -17,7 +17,7 @@ on:
           - "core"
           - "cover"
       start_line:
-        description: "Starting From Line"
+        description: "Starting From"
         required: false
         default: "1"
         type: string

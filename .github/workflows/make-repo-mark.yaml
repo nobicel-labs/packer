@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       pack_name:
-        description: "Staged Pack Name (staged/arch/*.txt)"
+        description: "List Package"
         required: true
         default: "extra"
         type: choice
@@ -17,7 +17,7 @@ on:
           - "core"
           - "cover"
       start_line:
-        description: "Starting From Line"
+        description: "Starting From"
         required: false
         default: "1"
         type: string
@@ -27,14 +27,14 @@ on:
         default: "20"
         type: string
       readme_path:
-        description: "Target README Path"
+        description: "README Path"
         required: false
         default: "README.md"
         type: string
       commit_changes:
-        description: "Commit and push README changes?"
+        description: "Push changes"
         required: false
-        default: "false"
+        default: "true"
         type: choice
         options:
           - "true"
@@ -61,5 +61,5 @@ jobs:
           COMMIT_CHANGES: ${{ inputs.commit_changes || 'false' }}
         run: |
           set -euo pipefail
-          chmod +x engine/repo/fill-readme.sh
-          ./engine/repo/fill-readme.sh
+          chmod +x engine/repo/make-repo-mark.sh
+          ./engine/repo/make-repo-mark.sh
