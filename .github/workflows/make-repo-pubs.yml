@@ -38,7 +38,7 @@ on:
       max_repos:
         description: "Total Build"
         required: false
-        default: "0"
+        default: "20"
         type: string
       repo_prefix:
         description: "Repository Prefix"
