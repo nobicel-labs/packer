@@ -174,14 +174,13 @@ _mark_extract_dep_section() {
             BEGIN {
                 IGNORECASE = 1
                 in_sec = 0
-                in_ul = 0
                 in_li = 0
                 in_heading = 0
                 buf = ""
                 h_buf = ""
             }
             /^<h[234][^>]*>/ {
-                if (in_sec == 1 && in_ul == 1) {
+                if (in_sec == 1) {
                     exit
                 }
                 in_heading = 1
@@ -192,29 +191,24 @@ _mark_extract_dep_section() {
                 if ($0 ~ /^<\/h[234]>/) {
                     in_heading = 0
                     gsub(/^[[:space:]]+|[[:space:]]+$/, "", h_buf)
-                    if (index(tolower(h_buf), tolower(prefix)) == 1) {
+                    gsub(/[[:space:]]+/, " ", h_buf)
+                    if (index(tolower(h_buf), tolower(prefix)) > 0) {
                         in_sec = 1
-                    } else if (in_sec == 1) {
-                        exit
                     }
                     h_buf = ""
                     next
                 }
                 if ($0 !~ /^</) {
-                    h_buf = h_buf " " $0
+                    h_buf = (h_buf == "" ? $0 : h_buf " " $0)
                 }
                 next
             }
-            in_sec == 1 && /^<ul[^>]*>/ {
-                in_ul = 1
-                next
-            }
-            in_sec == 1 && in_ul == 1 && /^<li[^>]*>/ {
+            in_sec == 1 && /^<li[^>]*>/ {
                 in_li = 1
                 buf = ""
                 next
             }
-            in_sec == 1 && in_ul == 1 && in_li == 1 {
+            in_sec == 1 && in_li == 1 {
                 if ($0 ~ /^<\/li>/) {
                     in_li = 0
                     gsub(/^[[:space:]]+|[[:space:]]+$/, "", buf)
@@ -226,12 +220,9 @@ _mark_extract_dep_section() {
                     next
                 }
                 if ($0 !~ /^</) {
-                    buf = buf " " $0
+                    buf = (buf == "" ? $0 : buf " " $0)
                 }
                 next
-            }
-            in_sec == 1 && in_ul == 1 && /^<\/ul>/ {
-                exit
             }
         ' \
         | sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g; s/&nbsp;/ /g' \
