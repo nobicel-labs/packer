@@ -5,7 +5,7 @@ on:
     inputs:
       gh_org:
         description: "Organization"
-        required: true
+        required: false
         type: string
       pack_name:
         description: "Type"
@@ -35,11 +35,11 @@ jobs:
 
       - name: Run pool batch script
         env:
-          GH_ORG: ${{ inputs.gh_org }}
-          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
+          GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
+          github_repo_token: ${{ secrets.ORGZ_TOKEN }}
           PACK_NAME: ${{ inputs.pack_name }}
           START_LINE: ${{ inputs.start_line }}
           MAX_REPOS: ${{ inputs.max_repos }}
         run: |
-          chmod +x engine/make/make-repo-poo.sh scripts/run-pool-from-pack.sh
-          ./scripts/run-pool-from-pack.sh
+          chmod +x engine/make/make-repo-pool.sh
+          ./engine/make/make-repo-pool.sh

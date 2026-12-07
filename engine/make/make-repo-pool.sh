@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
-# Create and push GitHub Organization repositories from package names using template
+# Create and push GitHub Organization repositories from package names or .git/pack/*.txt
 
 set -euo pipefail
 
@@ -49,11 +49,39 @@ _repo_json_escape() {
     local str="$1"
     str="${str//\\/\\\\}"
     str="${str//\"/\\\"}"
-    str="${str//$'
-'/\\n}"
-    str="${str//$'
-'/}"
+    str="${str//$'\n'/\\n}"
+    str="${str//$'\r'/}"
     printf '%s' "$str"
+}
+
+_repo_decode_html_entities() {
+    sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g'
+}
+
+_repo_detect_repo_root() {
+    local here repo_root
+    here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    repo_root="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)"
+    if [[ -n "$repo_root" ]]; then
+        printf '%s' "$repo_root"
+        return 0
+    fi
+    (cd -- "${here}/../.." && pwd)
+}
+
+_repo_detect_default_org() {
+    if [[ -n "${GITHUB_REPOSITORY_OWNER:-}" ]]; then
+        printf '%s' "$GITHUB_REPOSITORY_OWNER"
+        return 0
+    fi
+
+    local repo_root remote_url
+    repo_root="$(_repo_detect_repo_root)"
+    remote_url="$(git -C "$repo_root" remote get-url origin 2>/dev/null || true)"
+    if [[ "$remote_url" =~ github\.com[:/]([^/]+)/[^/]+(\.git)?$ ]]; then
+        printf '%s' "${BASH_REMATCH[1]}"
+        return 0
+    fi
 }
 
 _repo_fetch_arch_desc() {
@@ -75,14 +103,10 @@ _repo_fetch_arch_desc() {
         [[ -z "$try_repo" ]] && continue
         url="https://archlinux.org/packages/${try_repo}/x86_64/${pkg_name}/"
 
-        html=$(curl -fsSL --max-time 10 "$url" 2>/dev/null || true)
+        html="$(curl -fsSL --max-time 10 "$url" 2>/dev/null || true)"
         [[ -z "$html" ]] && continue
 
-        desc=$(printf '%s' "$html" \
-            | tr '\n' ' ' \
-            | sed -n 's/.*<meta[^>]*name=["'''']description["'''][^>]*content=["'''']\([^"'''']*\)["''''].*/\1/p' \
-            | sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g' \
-            | xargs)
+        desc="$(printf '%s' "$html" | tr '\n' ' ' | sed -n 's/.*<meta[^>]*name=["'\'']description["'\''][^>]*content=["'\'']\([^"'\'']*\)["'\''].*/\1/p' | _repo_decode_html_entities | xargs)"
 
         if [[ -n "$desc" ]]; then
             printf '%s' "$desc"
@@ -206,7 +230,7 @@ repo_make_one() {
     local repo_label="${2:-extra}"
     local dest_dir="${3:-}"
 
-    local target_org="${github_orgs_names:-${github_repo_owner:-}}"
+    local target_org="${github_orgs_names:-${github_repo_owner:-$(_repo_detect_default_org || true)}}"
     if [[ -z "$target_org" ]]; then
         echo "Error: target GitHub organization is empty." >&2
         return 1
@@ -278,15 +302,59 @@ repo_make_one() {
     echo "Done: pkg='${raw_pkg}' -> org repo '${target_org}/${org_repo_name}' (${repo_label})"
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-    pkg_arg="${1:-}"
-    label_arg="${2:-extra}"
-    dir_arg="${3:-}"
+repo_run_pack() {
+    local pack_name="${1:-${PACK_NAME:-extra}}"
+    local start_idx="${2:-${START_LINE:-1}}"
+    local max_count="${3:-${MAX_REPOS:-0}}"
+    local sleep_sec="${4:-${SLEEP_SEC:-2}}"
 
-    if [[ -z "$pkg_arg" ]]; then
-        echo "Usage: $0 <package_name> [repo_label] [dest_dir]" >&2
-        exit 1
+    local repo_root list_file repo_label line_num processed clean_pkg
+    repo_root="$(_repo_detect_repo_root)"
+    list_file="${LIST_FILE:-${repo_root}/.git/pack/${pack_name}.txt}"
+    repo_label="${REPO_LABEL:-$(basename "$list_file" .txt)}"
+
+    github_orgs_names="${github_orgs_names:-${GH_ORG:-$(_repo_detect_default_org || true)}}"
+    github_repo_token="${github_repo_token:-${GH_TOKEN:-}}"
+    repo_name_prefixs="${repo_name_prefixs:-${REPO_PREFIX:-}}"
+    repo_private_stat="${repo_private_stat:-${REPO_PRIVATE:-false}}"
+
+    if [[ ! -f "$list_file" ]]; then
+        echo "Error: pack list file not found: '$list_file'" >&2
+        return 1
     fi
 
-    repo_make_one "$pkg_arg" "$label_arg" "$dir_arg"
+    line_num=0
+    processed=0
+
+    while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+        line_num=$((line_num + 1))
+        clean_pkg="$(_repo_clean_pkg_name "$raw_line")"
+        [[ -z "$clean_pkg" || "$clean_pkg" == \#* ]] && continue
+
+        if (( line_num < start_idx )); then
+            continue
+        fi
+
+        if (( max_count > 0 && processed >= max_count )); then
+            echo "Reached MAX_REPOS (${max_count}) at line ${line_num}."
+            break
+        fi
+
+        repo_make_one "$clean_pkg" "$repo_label"
+        processed=$((processed + 1))
+
+        if (( sleep_sec > 0 )); then
+            sleep "$sleep_sec"
+        fi
+    done < "$list_file"
+
+    echo "Completed: processed ${processed} packages (${repo_label}) from ${list_file}."
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    if [[ -n "${1:-}" ]]; then
+        repo_make_one "$1" "${2:-extra}" "${3:-}"
+    else
+        repo_run_pack "${PACK_NAME:-extra}" "${START_LINE:-1}" "${MAX_REPOS:-0}" "${SLEEP_SEC:-2}"
+    fi
 fi
