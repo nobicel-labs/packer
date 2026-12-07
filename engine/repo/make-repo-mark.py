@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
 import shutil
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
@@ -178,6 +180,137 @@ def ensure_org_pkg_repo(
 
     print(f"Warning: failed cloning '{target_org}/{org_repo_name}' for '{pkg_name}'.", file=sys.stderr)
     return None, org_repo_name
+
+
+def search_wikimedia_image_urls(query: str, limit: int = 5) -> list[str]:
+    params = urllib.parse.urlencode({
+        "action": "query",
+        "format": "json",
+        "generator": "search",
+        "gsrnamespace": "6",
+        "gsrsearch": query,
+        "gsrlimit": str(limit),
+        "prop": "imageinfo",
+        "iiprop": "url|mime",
+    })
+    url = f"https://commons.wikimedia.org/w/api.php?{params}"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "make-repo-mark/1.0 (https://github.com/radova-packs)"},
+        method="GET",
+    )
+    urls: list[str] = []
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            pages = data.get("query", {}).get("pages", {})
+            for pdata in pages.values():
+                info_list = pdata.get("imageinfo") or []
+                for info in info_list:
+                    img_url = (info.get("url") or "").strip()
+                    mime = (info.get("mime") or "").lower()
+                    if img_url and mime.startswith("image/") and "svg" not in mime:
+                        if img_url not in urls:
+                            urls.append(img_url)
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        pass
+    return urls
+
+
+def search_ddg_image_urls(query: str, limit: int = 5) -> list[str]:
+    urls: list[str] = []
+    headers = {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0",
+        "Accept": "application/json, text/javascript, */*; q=0.01",
+    }
+    try:
+        q_enc = urllib.parse.quote(query)
+        req_page = urllib.request.Request(f"https://duckduckgo.com/?q={q_enc}&iax=images&ia=images", headers=headers)
+        with urllib.request.urlopen(req_page, timeout=12) as resp:
+            page_html = resp.read().decode("utf-8", errors="replace")
+        vqd_match = re.search(r"vqd=['\"]([^'\"]+)['\"]", page_html)
+        if not vqd_match:
+            return urls
+        vqd = vqd_match.group(1)
+        api_params = urllib.parse.urlencode({
+            "l": "us-en",
+            "o": "json",
+            "q": query,
+            "vqd": vqd,
+            "f": ",,,",
+            "p": "1",
+        })
+        req_api = urllib.request.Request(f"https://duckduckgo.com/i.js?{api_params}", headers=headers)
+        with urllib.request.urlopen(req_api, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            for item in data.get("results") or []:
+                img_url = (item.get("image") or "").strip()
+                if img_url.startswith("http") and img_url not in urls:
+                    urls.append(img_url)
+                    if len(urls) >= limit:
+                        break
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        pass
+    return urls
+
+
+def fetch_package_image(pkg_name: str, description: str, pkg_repo_dir: Path) -> str:
+    queries = [
+        f"{pkg_name} {description}".strip(),
+        f"{pkg_name} screenshot",
+        f"{pkg_name} logo",
+    ]
+
+    candidate_urls: list[str] = []
+    for q in queries:
+        for u in search_wikimedia_image_urls(q, limit=4):
+            if u not in candidate_urls:
+                candidate_urls.append(u)
+        if candidate_urls:
+            break
+
+    if not candidate_urls:
+        for q in queries[:2]:
+            for u in search_ddg_image_urls(q, limit=4):
+                if u not in candidate_urls:
+                    candidate_urls.append(u)
+            if candidate_urls:
+                break
+
+    for img_url in candidate_urls:
+        req = urllib.request.Request(
+            img_url,
+            headers={"User-Agent": "make-repo-mark/1.0"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                content_type = (resp.headers.get("Content-Type") or "").lower()
+                data = resp.read()
+                if not data or len(data) < 256:
+                    continue
+
+                ext = ".webp"
+                if "png" in content_type or img_url.lower().endswith(".png"):
+                    ext = ".png"
+                elif "jpeg" in content_type or "jpg" in content_type or img_url.lower().endswith((".jpg", ".jpeg")):
+                    ext = ".jpg"
+                elif "webp" in content_type or img_url.lower().endswith(".webp"):
+                    ext = ".webp"
+                elif "gif" in content_type or img_url.lower().endswith(".gif"):
+                    ext = ".gif"
+                else:
+                    continue
+
+                rel_img = f"assets/image/readme{ext}"
+                out_path = (pkg_repo_dir / rel_img).resolve()
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_bytes(data)
+                return rel_img
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+            continue
+
+    return "assets/image/readme.webp"
 
 
 class ArchPackageParser(HTMLParser):
@@ -401,13 +534,11 @@ def prepare_target_readme(pkg_repo_dir: Path, readme_rel: str, template_readme: 
     elif not target.is_file():
         target.write_text(
             "# [PACKAGE_NAME]\n\n"
-            "**[PACKAGE_LEAD]**\n\n"
-            "[Project Screenshot](assets/image/readme.webp)\n\n"
-            "[PACKAGE_DESCRIPTION]\n\n"
-            "# Actions\n"
-            "[Documentation](https://packer.radova/[PACKAGE_NAME])\n"
-            "[Report](https://github.com/radova-packs/tracker/issues)\n"
-            "[Forum](https://github.com/radova-packs/tracker/discussions/landing)\n\n"
+            "**[PACKAGE_DESCRIPTION]**\n"
+            "**[PACKAGE_SCREENSHOTS]**\n\n"
+            "[![Documentation](https://img.shields.io/badge/Documentation-packer.radova-0969DA?style=for-the-badge)](https://packer.radova/[PACKAGE_NAME])\n"
+            "[![Report](https://img.shields.io/badge/Report-Issue-CF222E?style=for-the-badge)](https://github.com/radova-packs/tracker/issues)\n"
+            "[![Forum](https://img.shields.io/badge/Forum-Discussion-2DA44E?style=for-the-badge)](https://github.com/radova-packs/tracker/discussions/landing)\n\n"
             "# Metadata\n\n"
             "| Meta              | Description   |\n"
             "|-------------------|---------------|\n"
@@ -439,6 +570,7 @@ def update_readme_for_pkg(
     target_org: str,
     github_token: str,
     repo_prefix: str,
+    fetch_image: bool = True,
 ) -> Path | None:
     pkg_name = clean_pkg_name(pkg_name)
     if not pkg_name:
@@ -494,12 +626,17 @@ def update_readme_for_pkg(
     last_updated = meta_map.get("last updated") or "-"
 
     readme_path = prepare_target_readme(pkg_repo_dir, readme_rel, template_readme)
+    img_rel_path = fetch_package_image(pkg_name, description, pkg_repo_dir) if fetch_image else "assets/image/readme.webp"
+    screenshots_md = f"![{pkg_name} screenshot]({img_rel_path})"
+
     content = readme_path.read_text(encoding="utf-8")
     has_newline_end = content.endswith("\n")
 
     content = content.replace("[PACKAGE_NAME]", pkg_name)
     content = content.replace("[PACKAGE_LEAD]", package_lead)
     content = content.replace("[PACKAGE_DESCRIPTION]", description)
+    content = content.replace("[PACKAGE_SCREENSHOTS]", screenshots_md)
+    content = content.replace("assets/image/readme.webp", img_rel_path)
 
     meta_rows = [
         "| Meta              | Description   |",
@@ -549,8 +686,8 @@ def update_readme_for_pkg(
 
     readme_path.write_text(updated_content, encoding="utf-8")
     print(
-        f"Updated {readme_path} ({target_org}/{org_repo_name}) for '{pkg_name}' ({max_rows} dep rows) "
-        f"from https://archlinux.org/packages/{fetched_repo}/x86_64/{pkg_name}/"
+        f"Updated {readme_path} ({target_org}/{org_repo_name}) for '{pkg_name}' "
+        f"({max_rows} dep rows, img={img_rel_path}) from https://archlinux.org/packages/{fetched_repo}/x86_64/{pkg_name}/"
     )
     return pkg_repo_dir
 
@@ -566,17 +703,17 @@ def commit_and_push_org_repo(
         return
 
     diff_res = run_git(["diff", "--quiet", "--", readme_rel], cwd=pkg_repo_dir)
-    untracked_res = run_git(["status", "--porcelain", "--", readme_rel], cwd=pkg_repo_dir)
-    if diff_res.returncode == 0 and not untracked_res.stdout.strip():
+    status_res = run_git(["status", "--porcelain"], cwd=pkg_repo_dir)
+    if diff_res.returncode == 0 and not status_res.stdout.strip():
         print(f"No changes detected in {pkg_repo_dir / readme_rel}.")
         return
 
     run_git(["config", "user.name", author_name], cwd=pkg_repo_dir, check=True)
     run_git(["config", "user.email", author_email], cwd=pkg_repo_dir, check=True)
-    run_git(["add", readme_rel], cwd=pkg_repo_dir, check=True)
-    run_git(["commit", "-q", "-m", f"docs: update README for {pkg_name}"], cwd=pkg_repo_dir, check=True)
+    run_git(["add", "."], cwd=pkg_repo_dir, check=True)
+    run_git(["commit", "-q", "-m", f"docs: update README and media for {pkg_name}"], cwd=pkg_repo_dir, check=True)
     run_git(["push", "-q"], cwd=pkg_repo_dir, check=True)
-    print(f"Committed and pushed {readme_rel} in {pkg_repo_dir.name}.")
+    print(f"Committed and pushed changes in {pkg_repo_dir.name}.")
 
 
 def main() -> None:
@@ -593,6 +730,7 @@ def main() -> None:
     template_readme = (repo_root / "README.md").resolve()
 
     commit_changes = os.environ.get("COMMIT_CHANGES", "false").strip().lower() == "true"
+    fetch_image = os.environ.get("FETCH_IMAGE", "true").strip().lower() != "false"
     sleep_sec = float(os.environ.get("SLEEP_SEC", "1") or "1")
 
     target_org = (
@@ -626,6 +764,7 @@ def main() -> None:
             target_org=target_org,
             github_token=github_token,
             repo_prefix=repo_prefix,
+            fetch_image=fetch_image,
         )
         if commit_changes and updated_dir is not None:
             commit_and_push_org_repo(updated_dir, readme_rel, single_pkg, author_name, author_email)
@@ -662,6 +801,7 @@ def main() -> None:
             target_org=target_org,
             github_token=github_token,
             repo_prefix=repo_prefix,
+            fetch_image=fetch_image,
         )
         if updated_dir is not None:
             updated_items.append((updated_dir, clean_pkg))
