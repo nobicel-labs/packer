@@ -4,13 +4,55 @@
 
 set -euo pipefail
 
+_batch_resolve_base_dir() {
+    local script_dir repo_root
+
+    script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+
+    if [[ -n "$repo_root" && -d "${repo_root}/engine" ]]; then
+        printf '%s' "$repo_root"
+        return 0
+    fi
+
+    if [[ -d "${script_dir}/../.." && -d "${script_dir}/../../engine" ]]; then
+        (cd -- "${script_dir}/../.." && pwd)
+        return 0
+    fi
+
+    pwd
+}
+
+_batch_load_helpers() {
+    local base_dir="$1"
+    local f
+    local files=(
+        "${base_dir}/engine/repo/make-pool-repo.sh"
+        "${base_dir}/engine/help/tele.sh"
+        "${base_dir}/engine/help/wait-taks-help.sh"
+    )
+
+    for f in "${files[@]}"; do
+        if [[ ! -f "$f" ]]; then
+            echo "Error: required helper script not found: $f" >&2
+            return 1
+        fi
+        chmod +x "$f"
+        # shellcheck source=/dev/null
+        source "$f"
+    done
+}
+
 repo_run_safe_batch() {
-    local repo_root pack_dir list_file
+    local base_dir repo_root pack_dir list_file pool_script
     local start_ts now_ts line_no built last_line_processed stop_reason
     local clean_pkg next_start_line next_run_no chained next_wait_min next_chain_state
     local next_inputs_json outer_payload message
 
-    local org_name="${github_orgs_names:-}"
+    base_dir="$(_batch_resolve_base_dir)"
+    _batch_load_helpers "$base_dir"
+
+    local org_name="${github_orgs_names:-${github_repo_owner:-}}"
     local target_list="${target:-extra}"
     local start_idx="${start_line:-1}"
     local max_repos="${repo_count:-10}"
@@ -26,18 +68,23 @@ repo_run_safe_batch() {
     local gh_ref="${GITHUB_REF_NAME:-main}"
 
     if [[ -z "$org_name" ]]; then
-        echo "Error: github_orgs_names (org) is required." >&2
+        echo "Error: github_orgs_names (org) or github_repo_owner is required." >&2
         return 1
     fi
 
-    repo_root="$(git rev-parse --show-toplevel)"
+    repo_root="$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' "$base_dir")"
     pack_dir="${repo_root}/.git/pack"
 
     if [[ ! -f "${pack_dir}/core.txt" || ! -f "${pack_dir}/extra.txt" || ! -f "${pack_dir}/cover.txt" ]]; then
-        chmod +x engine/pool/pool-pack-name.sh
+        pool_script="${base_dir}/engine/pool/pool-pack-name.sh"
+        if [[ ! -f "$pool_script" ]]; then
+            echo "Error: pool script not found: $pool_script" >&2
+            return 1
+        fi
+        chmod +x "$pool_script"
         # shellcheck source=/dev/null
-        source engine/pool/pool-pack-name.sh
-        pool_pack_getall "${pack_dir}/core.txt" "${pack_dir}/extra.txt" "${pack_dir}/cover.txt" "--sync" "${pack_dir}/distro.txt"
+        source "$pool_script"
+        pool_pack_getall "${pack_dir}/core.txt" "${pack_dir}/extra.txt" "${pack_dir}/cover.txt" "--sync"
     fi
 
     list_file="${pack_dir}/${target_list}.txt"
@@ -102,7 +149,6 @@ repo_run_safe_batch() {
             fi
 
             if (( trial_max_runs > 0 )); then
-                # Mode uji coba: tanpa cool-down, dan matikan auto_chain jika run berikutnya adalah run uji coba terakhir
                 next_wait_min="0"
                 if (( next_run_no >= trial_max_runs )); then
                     next_chain_state="false"
@@ -110,7 +156,6 @@ repo_run_safe_batch() {
                     next_chain_state="true"
                 fi
             else
-                # Mode normal penuh: pakai cool-down
                 next_wait_min="$cool_down_min"
                 next_chain_state="true"
             fi
@@ -135,7 +180,7 @@ repo_run_safe_batch() {
                     start_line: $start_line,
                     delay_sec: $delay_sec,
                     max_runtime_sec: $max_runtime_sec,
-                    cool_down_minutes: $cool_down_minutes,
+                    cool_down_minutes: $cool_down_min,
                     max_runs: $max_runs,
                     current_run: $current_run,
                     auto_chain: $auto_chain,
@@ -163,7 +208,7 @@ repo_run_safe_batch() {
             curl -fsSL -X POST \
                 -H "Authorization: Bearer ${gh_token}" \
                 -H "Accept: application/vnd.github+json" \
-                "https://api.github.com/repos/${gh_repo}/actions/workflows/wat-task.yml/dispatches" \
+                "https://api.github.com/repos/${gh_repo}/actions/workflows/wait-task.yml/dispatches" \
                 -d "$outer_payload" >/dev/null
             chained="true"
         fi
@@ -189,12 +234,5 @@ repo_run_safe_batch() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-    chmod +x engine/repo/make-pool-repo.sh engine/help/tele.sh engine/help/wait-taks-help.sh
-    # shellcheck source=/dev/null
-    source engine/repo/make-pool-repo.sh
-    # shellcheck source=/dev/null
-    source engine/help/tele.sh
-    # shellcheck source=/dev/null
-    source engine/help/wait-taks-help.sh
     repo_run_safe_batch
 fi
