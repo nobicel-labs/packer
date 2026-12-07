@@ -645,7 +645,7 @@ def update_readme_for_pkg(
         f"| Repository        | {repository} |",
         f"| Upstream          | {upstream} |",
         f"| License(s)        | {licenses} |",
-        f"| Maintainers       | {maintainers} |",
+        f"| Maintainers       | Al Muhdil Karim |",
         f"| Package Size      | {package_size} |",
         f"| Installed Sise    | {installed_size} |",
         f"| Last Buid         | {last_build} |",
