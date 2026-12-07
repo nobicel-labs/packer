@@ -34,7 +34,7 @@ on:
       commit_changes:
         description: "Commit and push README changes?"
         required: false
-        default: "false"
+        default: "true"
         type: choice
         options:
           - "true"
@@ -61,5 +61,5 @@ jobs:
           COMMIT_CHANGES: ${{ inputs.commit_changes || 'false' }}
         run: |
           set -euo pipefail
-          chmod +x engine/repo/fill-readme.sh
-          ./engine/repo/fill-readme.sh
+          chmod +x engine/repo/make-repo-mark.sh
+          ./engine/repo/make-repo-mark.sh
