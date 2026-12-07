@@ -22,7 +22,7 @@ on:
         default: "1"
         type: string
       max_repos:
-        description: "Total Build"
+        description: "Total Remove"
         required: false
         default: "20"
         type: string
