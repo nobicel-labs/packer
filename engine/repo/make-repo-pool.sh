@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
-# Create and push GitHub Organization repositories from package names using template
 
 set -euo pipefail
+
+REPO_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ENGINE_DIR="${ENGINE_DIR:-$(cd -- "${REPO_SCRIPT_DIR}/.." && pwd)}"
+
+# shellcheck source=engine/help/send-tele-sign.sh
+[[ -f "${ENGINE_DIR}/help/send-tele-sign.sh" ]] && source "${ENGINE_DIR}/help/send-tele-sign.sh"
+# shellcheck source=engine/help/wait-task-help.sh
+[[ -f "${ENGINE_DIR}/help/wait-task-help.sh" ]] && source "${ENGINE_DIR}/help/wait-task-help.sh"
 
 ws_root="${TMPDIR:-/tmp}/pool-repo-workspace"
 rep_base_dir="${rep_base_dir:-${ws_root}/repos}"
@@ -56,6 +63,31 @@ _repo_json_escape() {
 
 _repo_decode_html_entities() {
     sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g'
+}
+
+_repo_detect_repo_root() {
+    local repo_root
+    repo_root="$(git -C "$REPO_SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+    if [[ -n "$repo_root" ]]; then
+        printf '%s' "$repo_root"
+        return 0
+    fi
+    (cd -- "${ENGINE_DIR}/.." && pwd)
+}
+
+_repo_detect_default_org() {
+    if [[ -n "${GITHUB_REPOSITORY_OWNER:-}" ]]; then
+        printf '%s' "$GITHUB_REPOSITORY_OWNER"
+        return 0
+    fi
+
+    local repo_root remote_url
+    repo_root="$(_repo_detect_repo_root)"
+    remote_url="$(git -C "$repo_root" remote get-url origin 2>/dev/null || true)"
+    if [[ "$remote_url" =~ github\.com[:/]([^/]+)/[^/]+(\.git)?$ ]]; then
+        printf '%s' "${BASH_REMATCH[1]}"
+        return 0
+    fi
 }
 
 _repo_fetch_arch_desc() {
@@ -163,7 +195,11 @@ _repo_create_on_github_org_curl() {
                 rm -f "$response_file" "$header_file"
                 local wait_sec="${retry_after:-$((attempt * 5))}"
                 echo "Rate/server limit ($status_code) for ${org_name}/${repo_name}; sleeping ${wait_sec}s (attempt ${attempt}/${max_attempts})" >&2
-                sleep "$wait_sec"
+                if declare -f wait_task_interval >/dev/null 2>&1; then
+                    wait_task_interval "$wait_sec"
+                else
+                    sleep "$wait_sec"
+                fi
                 attempt=$((attempt + 1))
                 ;;
             *)
@@ -204,7 +240,7 @@ repo_make_one() {
     local repo_label="${2:-extra}"
     local dest_dir="${3:-}"
 
-    local target_org="${github_orgs_names:-${github_repo_owner:-}}"
+    local target_org="${github_orgs_names:-${github_repo_owner:-$(_repo_detect_default_org || true)}}"
     if [[ -z "$target_org" ]]; then
         echo "Error: target GitHub organization is empty." >&2
         return 1
@@ -276,18 +312,63 @@ repo_make_one() {
     echo "Done: pkg='${raw_pkg}' -> org repo '${target_org}/${org_repo_name}' (${repo_label})"
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-    pkg_arg="${1:-}"
-    label_arg="${2:-extra}"
-    dir_arg="${3:-}"
+repo_run_pack() {
+    local pack_name="${1:-${PACK_NAME:-extra}}"
+    local start_idx="${2:-${START_LINE:-1}}"
+    local max_count="${3:-${MAX_REPOS:-0}}"
+    local sleep_sec="${4:-${SLEEP_SEC:-2}}"
 
-    if [[ -z "$pkg_arg" ]]; then
-        echo "Usage: $0 <package_name> [repo_label] [dest_dir]" >&2
-        exit 1
+    local repo_root list_file repo_label line_num processed clean_pkg
+    repo_root="$(_repo_detect_repo_root)"
+    list_file="${LIST_FILE:-${repo_root}/.git/pack/${pack_name}.txt}"
+    repo_label="${REPO_LABEL:-$(basename "$list_file" .txt)}"
+
+    github_orgs_names="${github_orgs_names:-${GH_ORG:-$(_repo_detect_default_org || true)}}"
+    github_repo_token="${github_repo_token:-${GH_TOKEN:-}}"
+    repo_name_prefixs="${repo_name_prefixs:-${REPO_PREFIX:-}}"
+    repo_private_stat="${repo_private_stat:-${REPO_PRIVATE:-false}}"
+
+    if [[ ! -f "$list_file" ]]; then
+        echo "Error: pack list file not found: '$list_file'" >&2
+        return 1
     fi
 
-    repo_make_one "$pkg_arg" "$label_arg" "$dir_arg"
-fi
-```[cite: 4, 7]
+    line_num=0
+    processed=0
 
-Simpan langsung ke `engine/make/make-repo-pool.sh`, lalu jalankan `bash -n engine/make/make-repo-pool.sh` secara lokal sebelum di-*push* untuk memastikan sintaks Bash valid tanpa error.
+    while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+        line_num=$((line_num + 1))
+        clean_pkg="$(_repo_clean_pkg_name "$raw_line")"
+        [[ -z "$clean_pkg" || "$clean_pkg" == \#* ]] && continue
+
+        if (( line_num < start_idx )); then
+            continue
+        fi
+
+        if (( max_count > 0 && processed >= max_count )); then
+            echo "Reached MAX_REPOS (${max_count}) at line ${line_num}."
+            break
+        fi
+
+        repo_make_one "$clean_pkg" "$repo_label"
+        processed=$((processed + 1))
+
+        if (( sleep_sec > 0 )); then
+            if declare -f wait_task_interval >/dev/null 2>&1; then
+                wait_task_interval "$sleep_sec"
+            else
+                sleep "$sleep_sec"
+            fi
+        fi
+    done < "$list_file"
+
+    echo "Completed: processed ${processed} packages (${repo_label}) from ${list_file}."
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    if [[ -n "${1:-}" ]]; then
+        repo_make_one "$1" "${2:-extra}" "${3:-}"
+    else
+        repo_run_pack "${PACK_NAME:-extra}" "${START_LINE:-1}" "${MAX_REPOS:-0}" "${SLEEP_SEC:-2}"
+    fi
+fi

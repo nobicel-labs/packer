@@ -1,0 +1,54 @@
+name: Delete Org Repos From Pack
+
+on:
+  workflow_dispatch:
+    inputs:
+      gh_org:
+        description: "Organization (kosongkan untuk pakai owner repo saat ini)"
+        required: false
+        type: string
+      pack_name:
+        description: "Nama pack (extra, core, atau cover)"
+        required: true
+        default: "extra"
+        type: string
+      start_line:
+        description: "Mulai dari baris ke-"
+        required: false
+        default: "1"
+        type: string
+      max_repos:
+        description: "Jumlah repo yang dihapus (0 = semua)"
+        required: false
+        default: "20"
+        type: string
+      dry_run:
+        description: "Simulasi saja tanpa benar-benar menghapus?"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+permissions:
+  contents: read
+
+jobs:
+  delete-repos:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run delete batch script
+        env:
+          GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
+          github_repo_token: ${{ secrets.ORGZ_TOKEN }}
+          PACK_NAME: ${{ inputs.pack_name }}
+          START_LINE: ${{ inputs.start_line }}
+          MAX_REPOS: ${{ inputs.max_repos }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          chmod +x engine/repo/make-repo-pool.sh engine/repo/pure-repo-pool.sh
+          ./engine/repo/pure-repo-pool.sh

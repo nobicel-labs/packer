@@ -102,5 +102,5 @@ jobs:
           START_LINE: ${{ inputs.start_line || '1' }}
           MAX_REPOS: ${{ inputs.max_repos || '20' }}
         run: |
-          chmod +x engine/make/make-repo-pool.sh
-          ./engine/make/make-repo-pool.sh
+          chmod +x engine/repo/make-repo-pool.sh
+          ./engine/repo/make-repo-pool.sh

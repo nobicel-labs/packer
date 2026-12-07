@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
-# Dump Arch Linux repository package lists (core, extra, cover) into .git/pack
 
 set -euo pipefail
 
+POOL_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ENGINE_DIR="${ENGINE_DIR:-$(cd -- "${POOL_SCRIPT_DIR}/.." && pwd)}"
+
 _pool_pack_repo_root() {
     local root
-    root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    root="$(git -C "$POOL_SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
     if [[ -n "$root" ]]; then
         printf '%s' "$root"
         return 0
     fi
-    pwd
+    (cd -- "${ENGINE_DIR}/.." && pwd)
 }
 
 REPO_ROOT="$(_pool_pack_repo_root)"
