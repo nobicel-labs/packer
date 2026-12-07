@@ -6,6 +6,7 @@ from __future__ import annotations
 import html
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -26,6 +27,14 @@ def sanitize_repo_name(name: str) -> str:
     name = "-".join(name.split())
     name = re.sub(r"-{2,}", "-", name).strip("-")
     return name
+
+
+def build_org_repo_name(pkg_name: str, repo_prefix: str) -> str:
+    sanitized = sanitize_repo_name(pkg_name)
+    prefix = (repo_prefix or "").strip()
+    if prefix and not sanitized.startswith(prefix):
+        return f"{prefix}{sanitized}"
+    return sanitized
 
 
 def clean_text(val: str) -> str:
@@ -68,13 +77,6 @@ def detect_repo_root(script_dir: Path) -> Path:
     return script_dir.parent.parent.resolve()
 
 
-def resolve_readme_path(raw_path: str, repo_root: Path) -> Path:
-    p = Path(raw_path)
-    if p.is_absolute():
-        return p.resolve()
-    return (repo_root / p).resolve()
-
-
 def detect_default_org(repo_root: Path) -> str:
     env_owner = os.environ.get("GITHUB_REPOSITORY_OWNER", "").strip()
     if env_owner:
@@ -105,29 +107,22 @@ def resolve_pack_list_file(repo_root: Path, pack_name: str) -> Path:
     return staged_file
 
 
-def has_make_json(
+def has_make_json_local_or_remote(
     pkg_name: str,
-    repo_label: str,
-    readme_path: Path,
+    repo_dir: Path | None,
     repo_root: Path,
-    rep_base_dir: Path,
     target_org: str,
     github_token: str,
-    repo_prefix: str,
+    org_repo_name: str,
 ) -> bool:
-    sanitized_name = sanitize_repo_name(pkg_name)
-    org_repo_name = f"{repo_prefix}{sanitized_name}"
+    if repo_dir is not None and (repo_dir / "configs" / "make.json").is_file():
+        print(f"Skipping '{pkg_name}': found '{repo_dir / 'configs' / 'make.json'}'.")
+        return True
 
-    local_candidates = [
-        readme_path.parent / "configs" / "make.json",
-        rep_base_dir / repo_label / sanitized_name / "configs" / "make.json",
-        repo_root / org_repo_name / "configs" / "make.json",
-    ]
-
-    for candidate in local_candidates:
-        if candidate.is_file():
-            print(f"Skipping '{pkg_name}': found local '{candidate}'.")
-            return True
+    fallback_local = repo_root / org_repo_name / "configs" / "make.json"
+    if fallback_local.is_file():
+        print(f"Skipping '{pkg_name}': found '{fallback_local}'.")
+        return True
 
     if target_org and github_token:
         api_url = f"https://api.github.com/repos/{target_org}/{org_repo_name}/contents/configs/make.json"
@@ -150,6 +145,39 @@ def has_make_json(
             pass
 
     return False
+
+
+def ensure_org_pkg_repo(
+    pkg_name: str,
+    repo_label: str,
+    target_org: str,
+    github_token: str,
+    repo_prefix: str,
+    rep_base_dir: Path,
+    repo_root: Path,
+) -> tuple[Path | None, str]:
+    org_repo_name = build_org_repo_name(pkg_name, repo_prefix)
+    local_dir = (rep_base_dir / repo_label / org_repo_name).resolve()
+
+    if (local_dir / ".git").is_dir():
+        return local_dir, org_repo_name
+
+    if not target_org:
+        return None, org_repo_name
+
+    clone_url = (
+        f"https://x-access-token:{github_token}@github.com/{target_org}/{org_repo_name}.git"
+        if github_token
+        else f"https://github.com/{target_org}/{org_repo_name}.git"
+    )
+
+    local_dir.parent.mkdir(parents=True, exist_ok=True)
+    res = run_git(["clone", "--depth", "1", clone_url, str(local_dir)], cwd=repo_root)
+    if res.returncode == 0 and (local_dir / ".git").is_dir():
+        return local_dir, org_repo_name
+
+    print(f"Warning: failed cloning '{target_org}/{org_repo_name}' for '{pkg_name}'.", file=sys.stderr)
+    return None, org_repo_name
 
 
 class ArchPackageParser(HTMLParser):
@@ -351,7 +379,6 @@ def replace_markdown_table(
                     i += 1
                     continue
                 if skip_blank_inside and stripped == "":
-                    # Cek apakah masih ada baris tabel (|) setelah baris kosong ini
                     j = i + 1
                     while j < n and lines[j].strip() == "":
                         j += 1
@@ -366,40 +393,85 @@ def replace_markdown_table(
     return result
 
 
+def prepare_target_readme(pkg_repo_dir: Path, readme_rel: str, template_readme: Path) -> Path:
+    target = (pkg_repo_dir / readme_rel).resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.is_file() and template_readme.is_file():
+        shutil.copyfile(template_readme, target)
+    elif not target.is_file():
+        target.write_text(
+            "# [PACKAGE_NAME]\n\n"
+            "**[PACKAGE_LEAD]**\n\n"
+            "[Project Screenshot](assets/image/readme.webp)\n\n"
+            "[PACKAGE_DESCRIPTION]\n\n"
+            "# Actions\n"
+            "[Documentation](https://packer.radova/[PACKAGE_NAME])\n"
+            "[Report](https://github.com/radova-packs/tracker/issues)\n"
+            "[Forum](https://github.com/radova-packs/tracker/discussions/landing)\n\n"
+            "# Metadata\n\n"
+            "| Meta              | Description   |\n"
+            "|-------------------|---------------|\n"
+            "| Architecture      | [FILL_DATA]   |\n"
+            "| Repository        | [FILL_DATA]   |\n"
+            "| Upstream          | [FILL_DATA]   |\n"
+            "| License(s)        | [FILL_DATA]   |\n"
+            "| Maintainers       | [FILL_DATA]   |\n"
+            "| Package Size      | [FILL_DATA]   |\n"
+            "| Installed Sise    | [FILL_DATA]   |\n"
+            "| Last Buid         | [FILL_DATA]   |\n"
+            "| Signature Date    | [FILL_DATA]   |\n"
+            "| Last Updated      | [FILL_DATA]   |\n\n"
+            "| Dependencies      | Make Dependencies   | Optional Dependencies | Check Dependencies  | Required By  |\n"
+            "|-------------------|---------------------|-----------------------| --------------------| -------------|\n"
+            "| [FILL_DATA]       | [FILL_DATA]         | [FILL_DATA]           | [FILL_DATA]         | [FILL_DATA]  |\n",
+            encoding="utf-8",
+        )
+    return target
+
+
 def update_readme_for_pkg(
     pkg_name: str,
     repo_label: str,
-    readme_path: Path,
+    readme_rel: str,
+    template_readme: Path,
     repo_root: Path,
     rep_base_dir: Path,
     target_org: str,
     github_token: str,
     repo_prefix: str,
-) -> bool:
+) -> Path | None:
     pkg_name = clean_pkg_name(pkg_name)
     if not pkg_name:
-        return False
+        return None
 
-    if not readme_path.is_file():
-        print(f"Error: README file not found: '{readme_path}'", file=sys.stderr)
-        sys.exit(1)
-
-    if has_make_json(
+    pkg_repo_dir, org_repo_name = ensure_org_pkg_repo(
         pkg_name=pkg_name,
         repo_label=repo_label,
-        readme_path=readme_path,
-        repo_root=repo_root,
-        rep_base_dir=rep_base_dir,
         target_org=target_org,
         github_token=github_token,
         repo_prefix=repo_prefix,
+        rep_base_dir=rep_base_dir,
+        repo_root=repo_root,
+    )
+
+    if has_make_json_local_or_remote(
+        pkg_name=pkg_name,
+        repo_dir=pkg_repo_dir,
+        repo_root=repo_root,
+        target_org=target_org,
+        github_token=github_token,
+        org_repo_name=org_repo_name,
     ):
-        return False
+        return None
+
+    if pkg_repo_dir is None:
+        print(f"Warning: target repo directory unavailable for '{pkg_name}', skipping.", file=sys.stderr)
+        return None
 
     fetched_repo, raw_html = fetch_arch_package_html(pkg_name, repo_label)
     if not fetched_repo:
         print(f"Warning: failed fetching Arch Linux package page for '{pkg_name}', skipping.", file=sys.stderr)
-        return False
+        return None
 
     parser = ArchPackageParser()
     parser.feed(raw_html)
@@ -421,6 +493,7 @@ def update_readme_for_pkg(
     signature_date = meta_map.get("signature date") or "-"
     last_updated = meta_map.get("last updated") or "-"
 
+    readme_path = prepare_target_readme(pkg_repo_dir, readme_rel, template_readme)
     content = readme_path.read_text(encoding="utf-8")
     has_newline_end = content.endswith("\n")
 
@@ -476,29 +549,34 @@ def update_readme_for_pkg(
 
     readme_path.write_text(updated_content, encoding="utf-8")
     print(
-        f"Updated {readme_path} for '{pkg_name}' ({max_rows} dep rows) "
+        f"Updated {readme_path} ({target_org}/{org_repo_name}) for '{pkg_name}' ({max_rows} dep rows) "
         f"from https://archlinux.org/packages/{fetched_repo}/x86_64/{pkg_name}/"
     )
-    return True
+    return pkg_repo_dir
 
 
-def commit_and_push_readme(readme_path: Path, repo_root: Path, pack_name: str, author_name: str, author_email: str) -> None:
-    check_git = run_git(["rev-parse", "--is-inside-work-tree"], cwd=repo_root)
-    if check_git.returncode != 0:
+def commit_and_push_org_repo(
+    pkg_repo_dir: Path,
+    readme_rel: str,
+    pkg_name: str,
+    author_name: str,
+    author_email: str,
+) -> None:
+    if not (pkg_repo_dir / ".git").is_dir():
         return
 
-    rel_target = str(readme_path.relative_to(repo_root)) if readme_path.is_relative_to(repo_root) else str(readme_path)
-    diff_res = run_git(["diff", "--quiet", "--", rel_target], cwd=repo_root)
-    if diff_res.returncode == 0:
-        print(f"No changes detected in {rel_target}.")
+    diff_res = run_git(["diff", "--quiet", "--", readme_rel], cwd=pkg_repo_dir)
+    untracked_res = run_git(["status", "--porcelain", "--", readme_rel], cwd=pkg_repo_dir)
+    if diff_res.returncode == 0 and not untracked_res.stdout.strip():
+        print(f"No changes detected in {pkg_repo_dir / readme_rel}.")
         return
 
-    run_git(["config", "user.name", author_name], cwd=repo_root, check=True)
-    run_git(["config", "user.email", author_email], cwd=repo_root, check=True)
-    run_git(["add", rel_target], cwd=repo_root, check=True)
-    run_git(["commit", "-q", "-m", f"docs: populate README from staged/{pack_name}.txt"], cwd=repo_root, check=True)
-    run_git(["push", "-q"], cwd=repo_root, check=True)
-    print(f"Committed and pushed changes to {rel_target}.")
+    run_git(["config", "user.name", author_name], cwd=pkg_repo_dir, check=True)
+    run_git(["config", "user.email", author_email], cwd=pkg_repo_dir, check=True)
+    run_git(["add", readme_rel], cwd=pkg_repo_dir, check=True)
+    run_git(["commit", "-q", "-m", f"docs: update README for {pkg_name}"], cwd=pkg_repo_dir, check=True)
+    run_git(["push", "-q"], cwd=pkg_repo_dir, check=True)
+    print(f"Committed and pushed {readme_rel} in {pkg_repo_dir.name}.")
 
 
 def main() -> None:
@@ -511,7 +589,9 @@ def main() -> None:
     pack_name = os.environ.get("PACK_NAME", "extra").strip() or "extra"
     start_line = int(os.environ.get("START_LINE", "1") or "1")
     max_repos = int(os.environ.get("MAX_REPOS", "0") or "0")
-    readme_path = resolve_readme_path(os.environ.get("README_FILE", "README.md"), repo_root)
+    readme_rel = os.environ.get("README_FILE", "README.md").strip() or "README.md"
+    template_readme = (repo_root / "README.md").resolve()
+
     commit_changes = os.environ.get("COMMIT_CHANGES", "false").strip().lower() == "true"
     sleep_sec = float(os.environ.get("SLEEP_SEC", "1") or "1")
 
@@ -536,18 +616,19 @@ def main() -> None:
     if len(sys.argv) >= 2 and sys.argv[1].strip():
         single_pkg = sys.argv[1].strip()
         single_repo = sys.argv[2].strip() if len(sys.argv) >= 3 and sys.argv[2].strip() else pack_name
-        update_readme_for_pkg(
+        updated_dir = update_readme_for_pkg(
             pkg_name=single_pkg,
             repo_label=single_repo,
-            readme_path=readme_path,
+            readme_rel=readme_rel,
+            template_readme=template_readme,
             repo_root=repo_root,
             rep_base_dir=rep_base_dir,
             target_org=target_org,
             github_token=github_token,
             repo_prefix=repo_prefix,
         )
-        if commit_changes:
-            commit_and_push_readme(readme_path, repo_root, single_repo, author_name, author_email)
+        if commit_changes and updated_dir is not None:
+            commit_and_push_org_repo(updated_dir, readme_rel, single_pkg, author_name, author_email)
         return
 
     list_file = resolve_pack_list_file(repo_root, pack_name)
@@ -560,6 +641,7 @@ def main() -> None:
     raw_lines = list_file.read_text(encoding="utf-8", errors="replace").splitlines()
     sliced_lines = raw_lines[max(start_line - 1, 0):]
 
+    updated_items: list[tuple[Path, str]] = []
     processed = 0
     for raw_line in sliced_lines:
         clean_pkg = clean_pkg_name(raw_line)
@@ -570,16 +652,20 @@ def main() -> None:
             print(f"Reached MAX_REPOS ({max_repos}).")
             break
 
-        update_readme_for_pkg(
+        updated_dir = update_readme_for_pkg(
             pkg_name=clean_pkg,
             repo_label=repo_label,
-            readme_path=readme_path,
+            readme_rel=readme_rel,
+            template_readme=template_readme,
             repo_root=repo_root,
             rep_base_dir=rep_base_dir,
             target_org=target_org,
             github_token=github_token,
             repo_prefix=repo_prefix,
         )
+        if updated_dir is not None:
+            updated_items.append((updated_dir, clean_pkg))
+
         processed += 1
 
         if sleep_sec > 0:
@@ -588,7 +674,8 @@ def main() -> None:
     print(f"Completed README batch: processed {processed} packages from {list_file}.")
 
     if commit_changes:
-        commit_and_push_readme(readme_path, repo_root, pack_name, author_name, author_email)
+        for pkg_dir, pkg_label in updated_items:
+            commit_and_push_org_repo(pkg_dir, readme_rel, pkg_label, author_name, author_email)
 
 
 if __name__ == "__main__":

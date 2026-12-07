@@ -27,21 +27,18 @@ on:
         default: "20"
         type: string
       readme_path:
-        description: "Target README Path"
+        description: "Target README Path Inside Org Repo"
         required: false
         default: "README.md"
         type: string
       commit_changes:
-        description: "Commit and push README changes?"
+        description: "Commit and push README changes to org repo?"
         required: false
         default: "true"
         type: choice
         options:
           - "true"
           - "false"
-
-permissions:
-  contents: write
 
 jobs:
   make-repo-mark:
@@ -50,7 +47,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Populate README from staged packages
+      - name: Populate README in organization package repositories
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
           github_repo_token: ${{ secrets.ORGZ_TOKEN }}
