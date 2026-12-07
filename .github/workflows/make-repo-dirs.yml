@@ -6,7 +6,12 @@ on:
       gh_org:
         description: "Organization"
         required: false
-        type: string
+        default: ""
+        type: choice
+        options:
+          - ""
+          - "radova-packs"
+          - "ravens-packs"
       pack_name:
         description: "Package Type"
         required: true
