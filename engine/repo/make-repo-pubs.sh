@@ -184,7 +184,13 @@ purge_release_and_tag() {
 
   echo "Force rebuild enabled: purging release and tag '$tag_id' on '$ful_rp'..."
   gh release delete "$tag_id" -R "$ful_rp" --yes --cleanup-tag 2>/dev/null || true
-  gh api -X DELETE "repos/${ful_rp}/releases/tags/${tag_id}" >/dev/null 2>&1 || true
+
+  local rel_id
+  rel_id="$(gh api "repos/${ful_rp}/releases/tags/${tag_id}" --jq '.id // empty' 2>/dev/null || true)"
+  if [[ -n "$rel_id" ]]; then
+    gh api -X DELETE "repos/${ful_rp}/releases/${rel_id}" >/dev/null 2>&1 || true
+  fi
+
   gh api -X DELETE "repos/${ful_rp}/git/refs/tags/${tag_id}" >/dev/null 2>&1 || true
 }
 
@@ -206,6 +212,7 @@ push_rel() {
   init_rep "$ful_rp" "$pkg_nm" "$r_repo"
 
   local tag_id="${pre_tag}${f_ver}"
+  echo "frc_bld=${frc_bld} | tag_id=${tag_id} | ful_rp=${ful_rp}"
   rm -rf "${tmp_dir}/${tgt_rp}"
   if is_yes "$frc_bld"; then
     purge_release_and_tag "$ful_rp" "$tag_id"
@@ -233,8 +240,17 @@ EOF
 )
 
   if gh release view "$tag_id" -R "$ful_rp" >/dev/null 2>&1; then
-    echo "Release '$tag_id' already exists on '$ful_rp', uploading/clobbering assets..."
-    gh release upload "$tag_id" "$arc_fp" "$sum_fp" -R "$ful_rp" --clobber
+    if is_yes "$frc_bld"; then
+      echo "Warning: release '$tag_id' still exists on '$ful_rp' (insufficient token permission to delete/clobber existing release); skipping." >&2
+      rm -rf "$pkg_wd"
+      return 0
+    fi
+    echo "Release '$tag_id' already exists on '$ful_rp', uploading missing assets without clobber..."
+    gh release upload "$tag_id" "$arc_fp" "$sum_fp" -R "$ful_rp" --skip-existing 2>/dev/null || {
+      echo "Warning: could not upload/overwrite assets on existing release '$tag_id' (HTTP 403 / token permission); skipping '$ful_rp'." >&2
+      rm -rf "$pkg_wd"
+      return 0
+    }
   else
     echo "Creating release '$tag_id' on '$ful_rp'..."
     gh release create "$tag_id" "$arc_fp" "$sum_fp" \
