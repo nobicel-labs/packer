@@ -5,7 +5,7 @@ on:
     inputs:
       org:
         description: "Organization"
-        required: true
+        required: false
         default: ""
       max_runs:
         description: "Testing (e.g. 3 = no cool-down & stop after 3 runs; 0 = unlimited)"
