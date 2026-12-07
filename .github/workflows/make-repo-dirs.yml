@@ -50,6 +50,8 @@ jobs:
           PACK_NAME: ${{ inputs.pack_name || 'extra' }}
           START_LINE: ${{ inputs.start_line || '1' }}
           MAX_REPOS: ${{ inputs.max_repos || '20' }}
+          bots_token: ${{ secrets.BOTS_TOKEN }}
+          team_chats: ${{ secrets.TEAM_CHATS }}
         run: |
           set -euo pipefail
           chmod +x engine/repo/make-repo-dirs.sh
