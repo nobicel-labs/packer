@@ -1,0 +1,82 @@
+name: Download and Release Arch Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      gh_org:
+        description: "Target GitHub Organization"
+        required: false
+        type: string
+      pack_name:
+        description: "Staged Pack Name (staged/arch/*.txt)"
+        required: true
+        default: "extra"
+        type: choice
+        options:
+          - "extra"
+          - "core"
+          - "multilib"
+          - "cover"
+      arch:
+        description: "Target Architecture"
+        required: false
+        default: "x86_64"
+        type: string
+      start_line:
+        description: "Starting From Line (1-based)"
+        required: false
+        default: "1"
+        type: string
+      max_repos:
+        description: "Total Packages to Process (0 = all)"
+        required: false
+        default: "10"
+        type: string
+      repo_prefix:
+        description: "Target Repository Name Prefix"
+        required: false
+        default: ""
+        type: string
+      release_tag_prefix:
+        description: "Release Tag Prefix (e.g. v or empty)"
+        required: false
+        default: ""
+        type: string
+      sleep_sec:
+        description: "Delay Seconds Between Packages"
+        required: false
+        default: "1"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  download-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl jq gh zstd libarchive-tools
+
+      - name: Download Arch packages and publish GitHub Releases
+        env:
+          GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
+          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.ORGZ_TOKEN }}
+          PACK_NAME: ${{ inputs.pack_name || 'extra' }}
+          ARCH: ${{ inputs.arch || 'x86_64' }}
+          START_LINE: ${{ inputs.start_line || '1' }}
+          MAX_REPOS: ${{ inputs.max_repos || '10' }}
+          REPO_PREFIX: ${{ inputs.repo_prefix || '' }}
+          RELEASE_TAG_PREFIX: ${{ inputs.release_tag_prefix || '' }}
+          SLEEP_SEC: ${{ inputs.sleep_sec || '1' }}
+        run: |
+          set -euo pipefail
+          chmod +x engine/repo/release-arch-pkg.sh
+          ./engine/repo/release-arch-pkg.sh
