@@ -17,6 +17,8 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
+BASE_PACKER_URL = "https://packers.radova.org"
+
 
 def clean_pkg_name(name: str) -> str:
     return " ".join(name.replace("\r", "").strip().split())
@@ -39,6 +41,13 @@ def build_org_repo_name(pkg_name: str, repo_prefix: str) -> str:
     return sanitized
 
 
+def build_packer_pkg_url(pkg_name: str, repo_name: str = "extra", arch_name: str = "x86_64") -> str:
+    clean_name = clean_pkg_name(pkg_name)
+    repo_part = (repo_name or "extra").strip().strip("/")
+    arch_part = (arch_name or "x86_64").strip().strip("/")
+    return f"{BASE_PACKER_URL}/{repo_part}/{arch_part}/{clean_name}"
+
+
 def clean_text(val: str) -> str:
     val = html.unescape(val or "")
     val = re.sub(r"\s+", " ", val).strip()
@@ -57,9 +66,75 @@ def normalize_href(href: str) -> str:
     href = (href or "").strip()
     if not href:
         return ""
+    m = re.match(r"^/?packages/([^/]+)/([^/]+)/([^/?#]+)/?$", href)
+    if m:
+        repo_name, arch_name, target_pkg = m.groups()
+        return build_packer_pkg_url(target_pkg, repo_name, arch_name)
+    m_full = re.match(r"^https?://(?:www\.)?archlinux\.org/packages/([^/]+)/([^/]+)/([^/?#]+)/?$", href)
+    if m_full:
+        repo_name, arch_name, target_pkg = m_full.groups()
+        return build_packer_pkg_url(target_pkg, repo_name, arch_name)
     if href.startswith("/"):
-        return f"https://archlinux.org{href}"
+        return f"{BASE_PACKER_URL}{href}"
     return href
+
+
+def rewrite_packages_in_markdown(
+    markdown_text: str,
+    default_repo: str = "extra",
+    default_arch: str = "x86_64",
+) -> str:
+    # 1. Rewrite URL archlinux.org/packages/<repo>/<arch>/<pkg> -> packers.radova.org/<repo>/<arch>/<pkg>
+    text = re.sub(
+        r"https?://(?:www\.)?archlinux\.org/packages/([^/\s\)\]]+)/([^/\s\)\]]+)/([^/\s\)\]]+)/?",
+        lambda m: build_packer_pkg_url(m.group(3), m.group(1), m.group(2)),
+        markdown_text,
+    )
+
+    # 2. Rewrite link [pkg](https://packers.radova.org/...) agar konsisten tanpa trailing slash
+    text = re.sub(
+        r"\[([^\]]+)\]\(https?://packers\.radova\.org/([^/\s\)]+)/([^/\s\)]+)/([^/\s\)\]]+)/?\)",
+        lambda m: f"[{m.group(1)}]({build_packer_pkg_url(m.group(4), m.group(2), m.group(3))})",
+        text,
+    )
+
+    # 3. Rewrite nama paket polos di dalam baris tabel Markdown (| ... |) yang belum berbentuk link
+    def _rewrite_table_line(line: str) -> str:
+        if not line.lstrip().startswith("|") or re.match(r"^\|\s*[-:\s|]+\|\s*$", line.strip()):
+            return line
+
+        parts = line.split("|")
+        for idx in range(1, len(parts) - 1):
+            cell = parts[idx]
+            if "](" in cell or "![" in cell:
+                continue
+
+            def _link_pkg(match: re.Match[str]) -> str:
+                prefix_ws = match.group(1)
+                pkg_token = match.group(2)
+                suffix_rel = match.group(3) or ""
+                suffix_ws = match.group(4)
+
+                if pkg_token in ("-", "[FILL_DATA]"):
+                    return match.group(0)
+
+                url = build_packer_pkg_url(pkg_token, default_repo, default_arch)
+                return f"{prefix_ws}[{pkg_token}]({url}){suffix_rel}{suffix_ws}"
+
+            parts[idx] = re.sub(
+                r"^(\s*)([a-z0-9@._+-]+)((?:(?:=|>=|<=|>|<)[^\s|\\]+)?)\s*([a-z0-9@._+-]*\s*)$",
+                _link_pkg,
+                cell,
+                flags=re.IGNORECASE,
+            )
+
+        return "|".join(parts)
+
+    rewritten_lines = [_rewrite_table_line(ln) for ln in text.splitlines()]
+    result = "\n".join(rewritten_lines)
+    if markdown_text.endswith("\n"):
+        result += "\n"
+    return result
 
 
 def run_git(args: list[str], cwd: Path | None = None, check: bool = False) -> subprocess.CompletedProcess[str]:
@@ -645,7 +720,7 @@ def update_readme_for_pkg(
         f"| Repository        | {repository} |",
         f"| Upstream          | {upstream} |",
         f"| License(s)        | {licenses} |",
-        f"| Maintainers       | Al Muhdil Karim |",
+        f"| Maintainers       | {maintainers} |",
         f"| Package Size      | {package_size} |",
         f"| Installed Sise    | {installed_size} |",
         f"| Last Buid         | {last_build} |",
@@ -684,10 +759,16 @@ def update_readme_for_pkg(
     if has_newline_end:
         updated_content += "\n"
 
+    updated_content = rewrite_packages_in_markdown(
+        updated_content,
+        default_repo=fetched_repo,
+        default_arch=architecture,
+    )
+
     readme_path.write_text(updated_content, encoding="utf-8")
     print(
         f"Updated {readme_path} ({target_org}/{org_repo_name}) for '{pkg_name}' "
-        f"({max_rows} dep rows, img={img_rel_path}) from https://archlinux.org/packages/{fetched_repo}/x86_64/{pkg_name}/"
+        f"({max_rows} dep rows, img={img_rel_path}) from {build_packer_pkg_url(pkg_name, fetched_repo, 'x86_64')}"
     )
     return pkg_repo_dir
 
