@@ -1,0 +1,56 @@
+name: Coll Down Task
+
+on:
+  workflow_dispatch:
+    inputs:
+      workflow_file:
+        description: "Target workflow file name in .github/workflows (e.g. make-pool-repo.yml)"
+        required: true
+        default: "make-pool-repo.yml"
+      wait_minutes:
+        description: "Minutes to wait before dispatching target workflow"
+        required: true
+        default: "5"
+      ref:
+        description: "Git ref (branch/tag) to dispatch workflow on"
+        required: false
+        default: ""
+      inputs_json:
+        description: "JSON object of workflow_dispatch inputs for target workflow"
+        required: false
+        default: "{}"
+      queue_group:
+        description: "Optional concurrency group key to serialize waiting tasks"
+        required: false
+        default: "default"
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: wait-resu-${{ inputs.queue_group }}
+  cancel-in-progress: false
+
+jobs:
+  wait-and-dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Wait and dispatch target workflow
+        shell: bash
+        env:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github_repository: ${{ github.repository }}
+          github_ref_name: ${{ github.ref_name }}
+          workflow_file: ${{ inputs.workflow_file }}
+          wait_minutes: ${{ inputs.wait_minutes }}
+          target_ref: ${{ inputs.ref }}
+          inputs_json: ${{ inputs.inputs_json }}
+        run: |
+          set -euo pipefail
+          chmod +x engine/help/wait-taks-help.sh
+          source engine/help/wait-taks-help.sh
+          wait_and_dispatch_workflow "$workflow_file" "$wait_minutes" "$target_ref" "$inputs_json"

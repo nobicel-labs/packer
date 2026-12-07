@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# Al Muhdil Karim <null@yuros.org>
+# Safe batch runner for Make Pool Repo with cool-down dispatch via wat-task.yml
+
+set -euo pipefail
+
+repo_run_safe_batch() {
+    local repo_root pack_dir list_file
+    local start_ts now_ts line_no built last_line_processed stop_reason
+    local clean_pkg next_start_line chained next_inputs_json outer_payload message
+
+    local org_name="${github_orgs_names:-}"
+    local target_list="${target:-extra}"
+    local start_idx="${start_line:-1}"
+    local max_repos="${repo_count:-10}"
+    local step_delay="${delay_sec:-6}"
+    local max_sec="${max_runtime_sec:-420}"
+    local cool_down_min="${cool_down_minutes:-5}"
+    local chain_enabled="${auto_chain:-false}"
+    local pack_run_id="${pool_run_id:-}"
+    local gh_token="${GITHUB_TOKEN:-}"
+    local gh_repo="${GITHUB_REPOSITORY:-}"
+    local gh_ref="${GITHUB_REF_NAME:-main}"
+
+    if [[ -z "$org_name" ]]; then
+        echo "Error: github_orgs_names (org) is required." >&2
+        return 1
+    fi
+
+    repo_root="$(git rev-parse --show-toplevel)"
+    pack_dir="${repo_root}/.git/pack"
+
+    if [[ ! -f "${pack_dir}/core.txt" || ! -f "${pack_dir}/extra.txt" || ! -f "${pack_dir}/cover.txt" ]]; then
+        chmod +x engine/pool/pool-pack-name.sh
+        # shellcheck source=/dev/null
+        source engine/pool/pool-pack-name.sh
+        pool_pack_getall "${pack_dir}/core.txt" "${pack_dir}/extra.txt" "${pack_dir}/cover.txt" "--sync" "${pack_dir}/distro.txt"
+    fi
+
+    list_file="${pack_dir}/${target_list}.txt"
+    if [[ ! -f "$list_file" ]]; then
+        echo "Error: list file not found: $list_file" >&2
+        return 1
+    fi
+
+    start_ts="$(date +%s)"
+    line_no=0
+    built=0
+    last_line_processed=$((start_idx - 1))
+    stop_reason="completed"
+
+    while IFS= read -r pkg || [[ -n "$pkg" ]]; do
+        clean_pkg="$(_repo_clean_pkg_name "$pkg")"
+        [[ -z "$clean_pkg" || "$clean_pkg" == \#* ]] && continue
+
+        line_no=$((line_no + 1))
+        if (( line_no < start_idx )); then
+            continue
+        fi
+
+        if (( max_repos > 0 && built >= max_repos )); then
+            stop_reason="repo_count_reached"
+            break
+        fi
+
+        now_ts="$(date +%s)"
+        if (( max_sec > 0 && (now_ts - start_ts) >= max_sec )); then
+            stop_reason="max_runtime_reached"
+            break
+        fi
+
+        if ! repo_make_one "$clean_pkg" "$target_list"; then
+            stop_reason="api_or_git_error"
+            echo "Breaking run cleanly on line ${line_no} (${clean_pkg})" >&2
+            break
+        fi
+
+        built=$((built + 1))
+        last_line_processed="$line_no"
+
+        if (( step_delay > 0 )); then
+            sleep "$step_delay"
+        fi
+    done < "$list_file"
+
+    next_start_line=$((last_line_processed + 1))
+    chained="false"
+
+    if [[ "$chain_enabled" == "true" && "$built" -gt 0 && ( "$stop_reason" == "repo_count_reached" || "$stop_reason" == "max_runtime_reached" ) ]]; then
+        if [[ -z "$gh_token" || -z "$gh_repo" ]]; then
+            echo "Error: GITHUB_TOKEN and GITHUB_REPOSITORY are required for auto_chain." >&2
+            return 1
+        fi
+
+        next_inputs_json=$(jq -cn \
+            --arg org "$org_name" \
+            --arg repo_count "$max_repos" \
+            --arg target "$target_list" \
+            --arg start_line "$next_start_line" \
+            --arg delay_sec "$step_delay" \
+            --arg max_runtime_sec "$max_sec" \
+            --arg cool_down_minutes "$cool_down_min" \
+            --arg fetch_arch_desc "${fetch_arch_desc:-false}" \
+            --arg pool_run_id "$pack_run_id" \
+            '{
+                org: $org,
+                repo_count: $repo_count,
+                target: $target,
+                start_line: $start_line,
+                delay_sec: $delay_sec,
+                max_runtime_sec: $max_runtime_sec,
+                cool_down_minutes: $cool_down_minutes,
+                auto_chain: "true",
+                fetch_arch_desc: $fetch_arch_desc,
+                pool_run_id: $pool_run_id
+            }')
+
+        if command -v wait_build_dispatch_payload >/dev/null 2>&1; then
+            outer_payload=$(jq -cn \
+                --arg ref "$gh_ref" \
+                --arg workflow_file "make-repo.yml" \
+                --arg wait_minutes "$cool_down_min" \
+                --arg inputs_json "$next_inputs_json" \
+                --arg queue_group "make-repo-${org_name}" \
+                '{
+                    ref: $ref,
+                    inputs: {
+                        workflow_file: $workflow_file,
+                        wait_minutes: $wait_minutes,
+                        ref: $ref,
+                        inputs_json: $inputs_json,
+                        queue_group: $queue_group
+                    }
+                }')
+        else
+            outer_payload=$(jq -cn \
+                --arg ref "$gh_ref" \
+                --arg workflow_file "make-repo.yml" \
+                --arg wait_minutes "$cool_down_min" \
+                --arg inputs_json "$next_inputs_json" \
+                --arg queue_group "make-repo-${org_name}" \
+                '{
+                    ref: $ref,
+                    inputs: {
+                        workflow_file: $workflow_file,
+                        wait_minutes: $wait_minutes,
+                        ref: $ref,
+                        inputs_json: $inputs_json,
+                        queue_group: $queue_group
+                    }
+                }')
+        fi
+
+        curl -fsSL -X POST \
+            -H "Authorization: Bearer ${gh_token}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${gh_repo}/actions/workflows/wat-task.yml/dispatches" \
+            -d "$outer_payload" >/dev/null
+        chained="true"
+    fi
+
+    message=$(printf "ORG REPOS BATCH DONE\n\nOrg: %s\nTarget: %s\nStart Line: %s\nBuilt: %s\nStop Reason: %s\nNext Start Line: %s\nCool Down: %sm\nAuto-Chained: %s\n" \
+        "$org_name" \
+        "$target_list" \
+        "$start_idx" \
+        "$built" \
+        "$stop_reason" \
+        "$next_start_line" \
+        "$cool_down_min" \
+        "$chained")
+
+    if command -v send_tele >/dev/null 2>&1; then
+        send_tele "$message"
+    else
+        printf '%s\n' "$message"
+    fi
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    chmod +x engine/repo/make-pool-repo.sh engine/help/tele.sh engine/help/wait-taks-help.sh
+    # shellcheck source=/dev/null
+    source engine/repo/make-pool-repo.sh
+    # shellcheck source=/dev/null
+    source engine/help/tele.sh
+    # shellcheck source=/dev/null
+    source engine/help/wait-taks-help.sh
+    repo_run_safe_batch
+fi

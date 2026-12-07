@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+# Al Muhdil Karim <null@yuros.org>
+# Create a single GitHub org repo via curl by cloning rozard-labs/posture template
+
+set -euo pipefail
+
+git_dir_path="$(git rev-parse --git-dir 2>/dev/null || true)"
+rep_base_dir="${rep_base_dir:-${git_dir_path:-../../.git}/repos}"
+
+template_dir="${template_dir:-}"
+template_url="${template_url:-https://github.com/rozard-labs/posture.git}"
+repos_branch="${repos_branch:-main}"
+
+git_author_names="${git_author_names:-Al Muhdil Karim}"
+git_author_email="${git_author_email:-null@yuros.org}"
+git_cores_branch="${git_cores_branch:-main}"
+git_auto_pushing="${git_auto_pushing:-false}"
+
+github_orgs_names="${github_orgs_names:-}"
+github_repo_token="${github_repo_token:-}"
+repo_name_prefixs="${repo_name_prefixs:-}"
+repo_private_stat="${repo_private_stat:-false}"
+fetch_arch_desc="${fetch_arch_desc:-true}"
+
+_repo_require_curl() {
+    if ! command -v curl >/dev/null 2>&1; then
+        echo "Error: curl is required." >&2
+        return 1
+    fi
+}
+
+_repo_clean_pkg_name() {
+    local name="$1"
+    printf '%s' "$name" | tr -d '\r' | xargs
+}
+
+_repo_sanitize_repo_name() {
+    local name="$1"
+    name="$(_repo_clean_pkg_name "$name")"
+
+    name="$(printf '%s' "$name" | sed -E 's/\++/ -plus- /g; s/[^A-Za-z0-9._-]+/-/g')"
+    name="$(printf '%s' "$name" | xargs | tr ' ' '-')"
+    name="$(printf '%s' "$name" | sed -E 's/-{2,}/-/g; s/^-+|-+$//g')"
+
+    printf '%s' "$name"
+}
+
+_repo_json_escape() {
+    local str="$1"
+    str="${str//\\/\\\\}"
+    str="${str//\"/\\\"}"
+    str="${str//$'\n'/\\n}"
+    str="${str//$'\r'/}"
+    printf '%s' "$str"
+}
+
+_repo_fetch_arch_desc() {
+    local pkg_name="$1"
+    local repo_label="${2:-extra}"
+    local fallback_desc="${repo_label} package ${pkg_name}"
+
+    if [[ "$fetch_arch_desc" != "true" ]]; then
+        printf '%s' "$fallback_desc"
+        return 0
+    fi
+
+    _repo_require_curl
+
+    local repos_to_try=("$repo_label" "extra" "core")
+    local try_repo url html desc
+
+    for try_repo in "${repos_to_try[@]}"; do
+        [[ -z "$try_repo" ]] && continue
+        url="https://archlinux.org/packages/${try_repo}/x86_64/${pkg_name}/"
+
+        html=$(curl -fsSL --max-time 10 "$url" 2>/dev/null || true)
+        [[ -z "$html" ]] && continue
+
+        desc=$(printf '%s' "$html" \
+            | tr '\n' ' ' \
+            | sed -n 's/.*<meta[^>]*name=["'\'']description["'\''][^>]*content=["'\'']\([^"'\'']*\)["'\''].*/\1/p' \
+            | sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g' \
+            | xargs)
+
+        if [[ -n "$desc" ]]; then
+            printf '%s' "$desc"
+            return 0
+        fi
+    done
+
+    printf '%s' "$fallback_desc"
+}
+
+_repo_prepare_template() {
+    local cache_dir="${rep_base_dir}/.template-cache"
+
+    if [[ -n "$template_dir" ]]; then
+        if [[ ! -d "$template_dir" ]]; then
+            echo "Error: template_dir not found: '$template_dir'" >&2
+            return 1
+        fi
+        printf '%s' "$template_dir"
+        return 0
+    fi
+
+    if [[ -n "$template_url" ]]; then
+        mkdir -p "$cache_dir"
+        if [[ ! -d "${cache_dir}/src/.git" ]]; then
+            git clone --depth=1 --branch "$repos_branch" "$template_url" "${cache_dir}/src" >/dev/null
+        else
+            git -C "${cache_dir}/src" fetch --depth=1 origin "$repos_branch" >/dev/null
+            git -C "${cache_dir}/src" reset --hard "origin/${repos_branch}" >/dev/null
+        fi
+        printf '%s' "${cache_dir}/src"
+        return 0
+    fi
+
+    echo "Error: set template_dir (local path) or template_url (git url)." >&2
+    return 1
+}
+
+_repo_create_on_github_org_curl() {
+    local repo_name="$1"
+    local description="$2"
+
+    [[ -z "$github_orgs_names" || -z "$github_repo_token" ]] && return 0
+    _repo_require_curl
+
+    local attempt=1
+    local max_attempts=5
+    local escaped_name escaped_desc payload response_file header_file status_code retry_after
+
+    escaped_name="$(_repo_json_escape "$repo_name")"
+    escaped_desc="$(_repo_json_escape "$description")"
+    payload=$(printf '{"name":"%s","private":%s,"description":"%s"}' \
+        "$escaped_name" "$repo_private_stat" "$escaped_desc")
+
+    while (( attempt <= max_attempts )); do
+        response_file="$(mktemp)"
+        header_file="$(mktemp)"
+
+        status_code=$(curl -sS -D "$header_file" -o "$response_file" -w "%{http_code}" \
+            -X POST \
+            -H "Authorization: Bearer ${github_repo_token}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/orgs/${github_orgs_names}/repos" \
+            -d "$payload") || status_code="000"
+
+        case "$status_code" in
+            201)
+                rm -f "$response_file" "$header_file"
+                echo "Created GitHub repo: ${github_orgs_names}/${repo_name}"
+                return 0
+                ;;
+            422)
+                rm -f "$response_file" "$header_file"
+                echo "GitHub repo already exists (422): ${github_orgs_names}/${repo_name}"
+                return 0
+                ;;
+            429|403|500|502|503|504|000)
+                retry_after=$(awk -F': ' 'tolower($1)=="retry-after"{gsub(/\r/,"");print $2}' "$header_file" | tail -n1)
+                rm -f "$response_file" "$header_file"
+                local wait_sec="${retry_after:-$((attempt * 5))}"
+                echo "Rate/server limit ($status_code) for ${github_orgs_names}/${repo_name}; sleeping ${wait_sec}s (attempt ${attempt}/${max_attempts})" >&2
+                sleep "$wait_sec"
+                attempt=$((attempt + 1))
+                ;;
+            *)
+                echo "Failed creating ${github_orgs_names}/${repo_name} (HTTP ${status_code}):" >&2
+                cat "$response_file" >&2
+                rm -f "$response_file" "$header_file"
+                return 1
+                ;;
+        esac
+    done
+
+    echo "Exceeded max retries creating ${github_orgs_names}/${repo_name}" >&2
+    return 1
+}
+
+_repo_push_to_github_org() {
+    local local_repo_dir="$1"
+    local repo_name="$2"
+    local remote_url
+
+    [[ -z "$github_orgs_names" || -z "$github_repo_token" ]] && return 0
+
+    remote_url="https://x-access-token:${github_repo_token}@github.com/${github_orgs_names}/${repo_name}.git"
+
+    if git -C "$local_repo_dir" remote get-url origin >/dev/null 2>&1; then
+        git -C "$local_repo_dir" remote set-url origin "$remote_url"
+    else
+        git -C "$local_repo_dir" remote add origin "$remote_url"
+    fi
+
+    if [[ "$git_auto_pushing" == "true" ]]; then
+        git -C "$local_repo_dir" push -u origin "$git_cores_branch" --quiet
+        echo "Pushed ${local_repo_dir} -> ${github_orgs_names}/${repo_name}"
+    fi
+}
+
+repo_make_one() {
+    local raw_pkg="$1"
+    local repo_label="${2:-extra}"
+    local dest_dir="${3:-}"
+
+    raw_pkg="$(_repo_clean_pkg_name "$raw_pkg")"
+    if [[ -z "$raw_pkg" ]]; then
+        echo "Error: package name is required." >&2
+        return 1
+    fi
+
+    local sanitized_repo_name
+    sanitized_repo_name="$(_repo_sanitize_repo_name "$raw_pkg")"
+
+    if [[ -z "$dest_dir" ]]; then
+        dest_dir="${rep_base_dir}/${repo_label}/${sanitized_repo_name}"
+    fi
+
+    local template_src
+    template_src="$(_repo_prepare_template)"
+
+    rm -rf "$dest_dir"
+    mkdir -p "$(dirname "$dest_dir")"
+
+    if [[ -d "${template_src}/.git" ]]; then
+        git clone --quiet --no-hardlinks "$template_src" "$dest_dir"
+        rm -rf "${dest_dir}/.git"
+    else
+        cp -a "$template_src" "$dest_dir"
+        rm -rf "${dest_dir}/.git"
+    fi
+
+    while IFS= read -r -d '' file; do
+        if grep -qE '__PKG_NAME__|__REPO_NAME__|__SANITIZED_PKG_NAME__' "$file" 2>/dev/null; then
+            sed -i \
+                -e "s|__PKG_NAME__|${raw_pkg}|g" \
+                -e "s|__SANITIZED_PKG_NAME__|${sanitized_repo_name}|g" \
+                -e "s|__REPO_NAME__|${repo_label}|g" \
+                "$file"
+        fi
+    done < <(find "$dest_dir" -type f -not -path '*/.git/*' -print0)
+
+    git -C "$dest_dir" init -q -b "$git_cores_branch" 2>/dev/null || {
+        git -C "$dest_dir" init -q
+        git -C "$dest_dir" checkout -q -b "$git_cores_branch"
+    }
+    git -C "$dest_dir" config user.name "$git_author_names"
+    git -C "$dest_dir" config user.email "$git_author_email"
+    git -C "$dest_dir" add -A
+    git -C "$dest_dir" commit -q -m "chore: init ${raw_pkg} (${repo_label})"
+
+    local org_repo_name="${repo_name_prefixs}${sanitized_repo_name}"
+    if [[ -n "$github_orgs_names" && -n "$github_repo_token" ]]; then
+        local repo_desc
+        repo_desc="$(_repo_fetch_arch_desc "$raw_pkg" "$repo_label")"
+        _repo_create_on_github_org_curl "$org_repo_name" "$repo_desc"
+        _repo_push_to_github_org "$dest_dir" "$org_repo_name"
+    fi
+
+    echo "Done: pkg='${raw_pkg}' -> repo='${org_repo_name}' (${repo_label}) at '${dest_dir}'"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    pkg_arg="${1:-}"
+    label_arg="${2:-extra}"
+    dir_arg="${3:-}"
+
+    if [[ -z "$pkg_arg" ]]; then
+        echo "Usage: $0 <package_name> [repo_label] [dest_dir]" >&2
+        exit 1
+    fi
+
+    repo_make_one "$pkg_arg" "$label_arg" "$dir_arg"
+fi

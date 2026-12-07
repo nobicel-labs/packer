@@ -1,0 +1,110 @@
+name: Make Pool Repo
+
+on:
+  workflow_dispatch:
+    inputs:
+      org:
+        description: "Target GitHub Organization"
+        required: true
+      repo_count:
+        description: "Repos per run (safe default: 10, 0 = all remaining)"
+        required: true
+        default: "10"
+      target:
+        description: "Target list (core, extra, distro, cover)"
+        required: true
+        default: "extra"
+      start_line:
+        description: "Start line (1-based) in package list"
+        required: false
+        default: "1"
+      delay_sec:
+        description: "Sleep seconds between repos (safe default: 6)"
+        required: false
+        default: "6"
+      max_runtime_sec:
+        description: "Max runtime seconds before clean break (default: 420 = 7m)"
+        required: false
+        default: "420"
+      cool_down_minutes:
+        description: "Cool-down wait minutes via wat-task.yml before next chained run"
+        required: false
+        default: "5"
+      auto_chain:
+        description: "Auto-trigger next batch via wat-task.yml when finished (true/false)"
+        required: false
+        default: "false"
+      fetch_arch_desc:
+        description: "Fetch description from archlinux.org (safe default: false)"
+        required: false
+        default: "false"
+      private:
+        description: "Create organization repositories as private"
+        type: boolean
+        default: false
+      auto_push:
+        description: "Push cloned template commits to org repos"
+        type: boolean
+        default: true
+      pool_run_id:
+        description: "Optional workflow run ID of pool-pack-name"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  make-pool-repo:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download pack artifact (if pool_run_id provided)
+        if: ${{ inputs.pool_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: pool-pack-lists
+          path: .git/pack
+          run-id: ${{ inputs.pool_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run safe batch script
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          TELE_TOKEN: ${{ secrets.TELE_TOKEN }}
+          TELE_GROUP: ${{ secrets.TELE_GROUP }}
+          TELE_THREAD_ID: ${{ secrets.TELE_THREAD_ID || '' }}
+          github_orgs_names: ${{ inputs.org }}
+          github_repo_token: ${{ secrets.ORG_REPO_TOKEN }}
+          repo_private_stat: ${{ inputs.private }}
+          git_auto_pushing: ${{ inputs.auto_push }}
+          fetch_arch_desc: ${{ inputs.fetch_arch_desc }}
+          repo_count: ${{ inputs.repo_count }}
+          target: ${{ inputs.target }}
+          start_line: ${{ inputs.start_line }}
+          delay_sec: ${{ inputs.delay_sec }}
+          max_runtime_sec: ${{ inputs.max_runtime_sec }}
+          cool_down_minutes: ${{ inputs.cool_down_minutes }}
+          auto_chain: ${{ inputs.auto_chain }}
+          pool_run_id: ${{ inputs.pool_run_id }}
+        run: |
+          set -euo pipefail
+          pacman -Sy --noconfirm curl git jq
+          pacman-key --init
+          pacman-key --populate archlinux
+
+          chmod +x engine/repo/make-pool-repo.sh engine/repo/make-repo-batch.sh engine/help/tele.sh engine/help/wait-taks-help.sh
+          source engine/repo/make-pool-repo.sh
+          source engine/help/tele.sh
+          source engine/help/wait-taks-help.sh
+          source engine/repo/make-repo-batch.sh
+
+          repo_run_safe_batch
