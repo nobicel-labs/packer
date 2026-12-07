@@ -1,4 +1,4 @@
-name: Make Repo Home
+name: Make Repo Page
 
 on:
   workflow_dispatch:
