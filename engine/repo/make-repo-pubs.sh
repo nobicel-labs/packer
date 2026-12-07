@@ -337,3 +337,5 @@ main() {
 
   echo "Completed release batch: processed $run_cnt packages from $lst_fp."
 }
+
+main "$@"
