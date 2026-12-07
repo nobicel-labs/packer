@@ -78,5 +78,5 @@ jobs:
           SLEEP_SEC: ${{ inputs.sleep_sec || '1' }}
         run: |
           set -euo pipefail
-          chmod +x engine/repo/release-arch-pkg.sh
-          ./engine/repo/release-arch-pkg.sh
+          chmod +x engine/repo/make-repo-pubs.sh
+          ./engine/repo/make-repo-pubs.sh
