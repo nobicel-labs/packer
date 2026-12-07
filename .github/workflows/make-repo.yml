@@ -108,7 +108,7 @@ jobs:
           pool_run_id: ${{ inputs.pool_run_id }}
         run: |
           set -euo pipefail
-          pacman -Sy --noconfirm curl git jq
+          pacman -Sy --noconfirm curl git jq base-devel
           pacman-key --init
           pacman-key --populate archlinux
 
