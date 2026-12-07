@@ -90,6 +90,31 @@ _repo_detect_default_org() {
     fi
 }
 
+_repo_resolve_pack_list_file() {
+    local repo_root="$1"
+    local pack_name="$2"
+
+    if [[ -n "${LIST_FILE:-}" ]]; then
+        printf '%s' "$LIST_FILE"
+        return 0
+    fi
+
+    local staged_file="${repo_root}/staged/arch/${pack_name}.txt"
+    local legacy_file="${repo_root}/.git/pack/${pack_name}.txt"
+
+    if [[ -f "$staged_file" ]]; then
+        printf '%s' "$staged_file"
+        return 0
+    fi
+
+    if [[ -f "$legacy_file" ]]; then
+        printf '%s' "$legacy_file"
+        return 0
+    fi
+
+    printf '%s' "$staged_file"
+}
+
 _repo_fetch_arch_desc() {
     local pkg_name="$1"
     local repo_label="${2:-extra}"
@@ -320,7 +345,7 @@ repo_run_pack() {
 
     local repo_root list_file repo_label line_num processed clean_pkg
     repo_root="$(_repo_detect_repo_root)"
-    list_file="${LIST_FILE:-${repo_root}/.git/pack/${pack_name}.txt}"
+    list_file="$(_repo_resolve_pack_list_file "$repo_root" "$pack_name")"
     repo_label="${REPO_LABEL:-$(basename "$list_file" .txt)}"
 
     github_orgs_names="${github_orgs_names:-${GH_ORG:-$(_repo_detect_default_org || true)}}"
@@ -329,7 +354,7 @@ repo_run_pack() {
     repo_private_stat="${repo_private_stat:-${REPO_PRIVATE:-false}}"
 
     if [[ ! -f "$list_file" ]]; then
-        echo "Error: pack list file not found: '$list_file'" >&2
+        echo "Error: pack list file not found: '$list_file' (checked staged/arch/*.txt)" >&2
         return 1
     fi
 

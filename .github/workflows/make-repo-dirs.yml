@@ -37,7 +37,8 @@ on:
   push:
     branches: [main]
     paths:
-      - engine/pool/pool-pack-name.sh
+      - engine/pack/pack-pool-name.sh
+      - staged/arch/*.txt
 
 permissions:
   contents: read
@@ -47,10 +48,17 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
+      - name: Install git in Arch container
+        shell: bash
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed git
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Pool Package Names
+      - name: Pool Package Names to staged/arch
         shell: bash
         env:
           TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
@@ -61,26 +69,29 @@ jobs:
           pacman-key --populate archlinux
           pacman -Sy --noconfirm
 
-          source engine/help/send-tele-sign.sh
-          source engine/pack/pool-pack-name.sh
+          [[ -f engine/help/send-tele-sign.sh ]] && source engine/help/send-tele-sign.sh
+          source engine/pack/pack-pool-name.sh
 
-          pool_pack_getall "${PACK_DIR}/core.txt" "${PACK_DIR}/extra.txt" "${PACK_DIR}/cover.txt" "no"
+          export PACK_DIR="${GITHUB_WORKSPACE}/staged/arch"
+          pack_pool_getall "${PACK_DIR}/core.txt" "${PACK_DIR}/extra.txt" "${PACK_DIR}/cover.txt" "no"
           ls -lh "${PACK_DIR}"
 
-          message=$(printf "POOL PACKAGE NAMES READY\n\ncore.txt: %s\nextra.txt: %s\ncover.txt: %s\nBranch: %s\nRun ID: %s\n" \
-            "$(wc -l < "${PACK_DIR}/core.txt")" \
-            "$(wc -l < "${PACK_DIR}/extra.txt")" \
-            "$(wc -l < "${PACK_DIR}/cover.txt")" \
-            "${GITHUB_REF_NAME}" \
-            "${GITHUB_RUN_ID}")
+          if declare -f send_tele >/dev/null 2>&1; then
+            message=$(printf "POOL PACKAGE NAMES READY (staged/arch)\n\ncore.txt: %s\nextra.txt: %s\ncover.txt: %s\nBranch: %s\nRun ID: %s\n" \
+              "$(wc -l < "${PACK_DIR}/core.txt")" \
+              "$(wc -l < "${PACK_DIR}/extra.txt")" \
+              "$(wc -l < "${PACK_DIR}/cover.txt")" \
+              "${GITHUB_REF_NAME}" \
+              "${GITHUB_RUN_ID}")
 
-          send_tele "$message"
+            send_tele "$message"
+          fi
 
-      - name: Upload package lists
+      - name: Upload staged/arch package lists
         uses: actions/upload-artifact@v4
         with:
           name: pool-pack
-          path: .git/pack/*.txt
+          path: staged/arch/*.txt
 
   create-repos:
     needs: pool
@@ -92,19 +103,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download package lists artifact
+      - name: Download package lists artifact to staged/arch
         uses: actions/download-artifact@v4
         with:
           name: pool-pack
-          path: .git/pack
+          path: staged/arch
 
       - name: Run pool batch script
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
           github_repo_token: ${{ secrets.ORGZ_TOKEN }}
           PACK_NAME: ${{ inputs.pack_name || 'extra' }}
+          LIST_FILE: staged/arch/${{ inputs.pack_name || 'extra' }}.txt
           START_LINE: ${{ inputs.start_line || '1' }}
           MAX_REPOS: ${{ inputs.max_repos || '20' }}
         run: |
-          chmod +x engine/repo/make-repo-pool.sh
-          ./engine/repo/make-repo-pool.sh
+          set -euo pipefail
+          ls -lh staged/arch/*.txt
+          chmod +x engine/repo/make-repo-dirs.sh
+          ./engine/repo/make-repo-dirs.sh

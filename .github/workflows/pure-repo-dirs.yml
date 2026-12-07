@@ -62,5 +62,5 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          chmod +x engine/repo/make-repo-pool.sh engine/repo/pure-repo-pool.sh
-          ./engine/repo/pure-repo-pool.sh
+          chmod +x engine/repo/make-repo-dirs.sh engine/repo/pure-repo-dirs.sh
+          ./engine/repo/pure-repo-dirs.sh
