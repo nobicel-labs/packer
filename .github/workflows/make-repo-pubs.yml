@@ -3,6 +3,11 @@ name: Make Repo Relase
 on:
   workflow_dispatch:
     inputs:
+      org:
+        description: "Target GitHub organization / owner (kosongkan = pakai GH_ORG / owner)"
+        required: false
+        default: ""
+        type: string
       pack_name:
         description: "Nama pack list (tanpa .txt), misal: extra"
         required: false
@@ -58,7 +63,7 @@ jobs:
 
       - name: Run release script
         env:
-          gh_org: ${{ vars.GH_ORG || github.repository_owner }}
+          gh_org: ${{ inputs.org || github.repository_owner }}
           gh_tok: ${{ secrets.ORGZ_TOKEN || github.token }}
           pack_id: ${{ inputs.pack_name || 'extra' }}
           arch_id: ${{ inputs.arch || 'x86_64' }}
@@ -68,5 +73,5 @@ jobs:
           pre_tag: ${{ inputs.release_tag_prefix || '' }}
           gap_sec: ${{ inputs.sleep_sec || '1' }}
           list_fp: ${{ inputs.list_file || '' }}
-          frc_bld: ${{ inputs.force }}
+          frc_bld: ${{ inputs.force && '1' || '0' }}
         run: bash engine/repo/make-repo-pubs.sh

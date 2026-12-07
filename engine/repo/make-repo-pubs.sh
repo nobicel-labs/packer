@@ -173,9 +173,12 @@ init_rep() {
   fi
 
   echo "Repository '$ful_rp' not found, creating in organization '$gh_org'..."
-  gh repo create "$ful_rp" \
+  if ! gh repo create "$ful_rp" \
     --public \
-    --description "Arch Linux package ${pkg_nm}" >/dev/null
+    --description "Arch Linux package ${pkg_nm}" >/dev/null 2>&1; then
+    echo "Warning: failed to create repository '$ful_rp' in '$gh_org' (check token permissions); skipping." >&2
+    return 1
+  fi
 }
 
 purge_release_and_tag() {
@@ -209,7 +212,9 @@ push_rel() {
   tgt_rp="$(make_rep "$pkg_nm")"
   local ful_rp="${gh_org}/${tgt_rp}"
 
-  init_rep "$ful_rp" "$pkg_nm" "$r_repo"
+  if ! init_rep "$ful_rp" "$pkg_nm" "$r_repo"; then
+    return 0
+  fi
 
   local tag_id="${pre_tag}${f_ver}"
   echo "frc_bld=${frc_bld} | tag_id=${tag_id} | ful_rp=${ful_rp}"
@@ -223,7 +228,11 @@ push_rel() {
 
   local arc_fp="${pkg_wd}/${f_name}"
   echo "Downloading '$pkg_nm' ($f_ver) from $d_url ..."
-  curl -fL --retry 3 --retry-delay 2 --max-time 120 -o "$arc_fp" "$d_url"
+  if ! curl -fL --retry 3 --retry-delay 2 --max-time 120 -o "$arc_fp" "$d_url"; then
+    echo "Warning: failed to download archive for '$pkg_nm' from $d_url, skipping." >&2
+    rm -rf "$pkg_wd"
+    return 0
+  fi
 
   local sum_fp="${arc_fp}.sha256"
   sha256sum "$arc_fp" > "$sum_fp"
@@ -253,10 +262,14 @@ EOF
     }
   else
     echo "Creating release '$tag_id' on '$ful_rp'..."
-    gh release create "$tag_id" "$arc_fp" "$sum_fp" \
+    if ! gh release create "$tag_id" "$arc_fp" "$sum_fp" \
       -R "$ful_rp" \
       --title "$rel_tt" \
-      --notes "$rel_nt"
+      --notes "$rel_nt"; then
+      echo "Warning: failed to create release '$tag_id' on '$ful_rp', skipping." >&2
+      rm -rf "$pkg_wd"
+      return 0
+    fi
   fi
 
   rm -rf "$pkg_wd"
@@ -324,5 +337,3 @@ main() {
 
   echo "Completed release batch: processed $run_cnt packages from $lst_fp."
 }
-
-main "$@"
