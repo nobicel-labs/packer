@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       pack_name:
-        description: "Nama pack (extra, core, atau cover)"
+        description: "List Package"
         required: true
         default: "extra"
         type: choice
@@ -17,19 +17,19 @@ on:
           - "core"
           - "cover"
       start_line:
-        description: "Mulai dari baris ke-"
+        description: "Starting From Line"
         required: false
         default: "1"
         type: string
       max_repos:
-        description: "Jumlah repo yang dihapus (0 = semua)"
+        description: "Total Build"
         required: false
         default: "20"
         type: string
       dry_run:
-        description: "Simulasi saja tanpa benar-benar menghapus?"
+        description: "Run Simulation"
         required: false
-        default: "true"
+        default: "false"
         type: choice
         options:
           - "true"

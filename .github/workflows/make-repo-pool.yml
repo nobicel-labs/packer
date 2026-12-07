@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       gh_org:
-        description: "Organization (kosongkan untuk pakai owner repo saat ini)"
+        description: "Organization"
         required: false
         type: string
       pack_name:
-        description: "Nama pack (extra, core, atau cover)"
+        description: "List Package"
         required: true
         default: "extra"
         type: choice
@@ -17,17 +17,17 @@ on:
           - "core"
           - "cover"
       start_line:
-        description: "Iteration (mulai dari baris ke-)"
+        description: "Starting From Line"
         required: false
         default: "1"
         type: string
       max_repos:
-        description: "Colldown / batas repo per run (0 = semua)"
+        description: "Total Build"
         required: false
         default: "20"
         type: string
       create_repos:
-        description: "Jalankan pembuatan repo setelah dump paket?"
+        description: "Auto Create Repo"
         required: false
         default: "true"
         type: choice
