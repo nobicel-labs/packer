@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       org:
-        description: "Target GitHub Organization"
+        description: "Organization"
         required: true
+        default: ""
       repo_count:
         description: "Repos per run (safe default: 10, 0 = all remaining)"
         required: true
