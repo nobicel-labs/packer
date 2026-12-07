@@ -72,7 +72,14 @@ resolve_arch_dir() {
 arch_dir="$(resolve_arch_dir "$arch_id")"
 
 tmp_dir="${TMPDIR:-/tmp}/radova-release-work"
-mkdir -p "$tmp_dir"
+pac_root="${tmp_dir}/pacman"
+pac_db="${pac_root}/db"
+pac_cache="${pac_root}/cache"
+pac_conf="${pac_root}/pacman.conf"
+pac_mirrorlist="${pac_root}/mirrorlist"
+
+mkdir -p "$pac_db" "$pac_cache"
+
 success_log="${tmp_dir}/success_packages.log"
 duplicate_log="${tmp_dir}/duplicate_packages.log"
 error_log="${tmp_dir}/error_packages.log"
@@ -186,6 +193,14 @@ if [[ -z "$gh_tok" ]]; then
   exit 1
 fi
 
+if ! command -v pacman >/dev/null 2>&1; then
+  err_msg="Error: 'pacman' command not found in PATH."
+  echo "$err_msg" >&2
+  record_error "${pack_id:-unknown}" "$err_msg"
+  notify_release_batch "Upload Release"
+  exit 1
+fi
+
 export GH_TOKEN="$gh_tok"
 export GITHUB_TOKEN="$gh_tok"
 
@@ -244,82 +259,122 @@ find_lst() {
   fi
 }
 
-url_reachable() {
-  local target_url="$1"
-  curl -fsSL --max-time 10 --range 0-0 -A "release-arch-pkg/1.0" "$target_url" >/dev/null 2>&1
+init_pacman_env() {
+  local pref_r="$1"
+  local tgt_ar="$2"
+
+  cat > "$pac_mirrorlist" <<EOF
+Server = https://geo.mirror.pkgbuild.com/\$repo/os/\$arch
+Server = https://arch.mirror.constant.com/\$repo/os/\$arch
+Server = https://mirror.rackspace.com/archlinux/\$repo/os/\$arch
+Server = https://mirrors.kernel.org/archlinux/\$repo/os/\$arch
+Server = https://archlinux.mirror.wearetriple.com/\$repo/os/\$arch
+Server = https://mirror.pseudoform.org/\$repo/os/\$arch
+Server = https://mirror.f4st.host/archlinux/\$repo/os/\$arch
+EOF
+
+  local repo_sections=""
+  local seen_repos=""
+  for r_item in "$pref_r" core extra multilib; do
+    r_item="$(trim_val "$r_item")"
+    [[ -z "$r_item" ]] && continue
+    case " ${seen_repos} " in
+      *" ${r_item} "*) continue ;;
+    esac
+    seen_repos="${seen_repos} ${r_item}"
+    repo_sections="${repo_sections}
+[${r_item}]
+Include = ${pac_mirrorlist}
+"
+  done
+
+  cat > "$pac_conf" <<EOF
+[options]
+Architecture = ${tgt_ar}
+SigLevel = Never
+LocalFileSigLevel = Never
+${repo_sections}
+EOF
+
+  echo "Syncing temporary pacman database at '$pac_db' (arch=${tgt_ar})..."
+  if ! pacman --config "$pac_conf" --dbpath "$pac_db" --cachedir "$pac_cache" -Sy --noconfirm >/dev/null 2>&1; then
+    echo "Warning: initial pacman -Sy returned non-zero; retrying with -Syy..." >&2
+    pacman --config "$pac_conf" --dbpath "$pac_db" --cachedir "$pac_cache" -Syy --noconfirm
+  fi
 }
 
-find_pkg() {
+pac_cmd() {
+  pacman --config "$pac_conf" --dbpath "$pac_db" --cachedir "$pac_cache" "$@"
+}
+
+extract_ver_from_archive() {
   local pkg_nm="$1"
-  local pref_r="$2"
-  local tgt_ar="$3"
+  local fn_base="$2"
+  local stripped
+  stripped="$(printf '%s' "$fn_base" | sed -E "s/^${pkg_nm}-//; s/-(x86_64|any|aarch64|i686)\.pkg\.tar\.(zst|xz|gz|bz2|lz4)$//")"
+  printf '%s' "$stripped"
+}
 
-  local rep_arr=()
-  for r_item in "$pref_r" extra core multilib; do
-    if [[ -n "$r_item" ]]; then
-      local has_it=0
-      for ex_item in "${rep_arr[@]:-}"; do
-        [[ "$ex_item" == "$r_item" ]] && has_it=1 && break
-      done
-      [[ "$has_it" -eq 0 ]] && rep_arr+=("$r_item")
-    fi
-  done
+find_pkg_via_pacman() {
+  local pkg_nm="$1"
+  local rep_lb="$2"
 
-  local mir_arr=(
-    "https://arch.mirror.constant.com"
-    "https://geo.mirror.pkgbuild.com"
-    "https://mirror.rackspace.com/archlinux"
-    "https://mirrors.kernel.org/archlinux"
-    "https://archlinux.mirror.wearetriple.com"
-    "https://mirror.pseudoform.org"
-    "https://mirror.f4st.host/archlinux"
-  )
-
-  for rep_id in "${rep_arr[@]}"; do
-    local api_ul="https://archlinux.org/packages/${rep_id}/${tgt_ar}/${pkg_nm}/json/"
-    local api_js
-    if api_js="$(curl -fsSL --max-time 15 -A "release-arch-pkg/1.0" "$api_ul" 2>/dev/null)"; then
-      local p_ver p_rel pkg_arch_field
-      p_ver="$(printf '%s' "$api_js" | jq -r '.pkgver // empty')"
-      p_rel="$(printf '%s' "$api_js" | jq -r '.pkgrel // empty')"
-      pkg_arch_field="$(printf '%s' "$api_js" | jq -r '.arch // empty')"
-      if [[ -n "$p_ver" && -n "$p_rel" ]]; then
-        local arch_candidates=("$tgt_ar")
-        if [[ "$pkg_arch_field" == "any" && "$tgt_ar" != "any" ]]; then
-          arch_candidates+=("any")
-        fi
-        for a_cand in "${arch_candidates[@]}"; do
-          for ext_cmp in "pkg.tar.zst" "pkg.tar.xz"; do
-            local f_name="${pkg_nm}-${p_ver}-${p_rel}-${a_cand}.${ext_cmp}"
-            for m_url in "${mir_arr[@]}"; do
-              local try_ul="${m_url}/${rep_id}/os/${tgt_ar}/${f_name}"
-              if url_reachable "$try_ul"; then
-                printf '%s|%s|%s|%s\n' "$rep_id" "${p_ver}-${p_rel}" "$f_name" "$try_ul"
-                return 0
-              fi
-            done
-          done
-        done
-      fi
-    fi
-
-    for m_url in "${mir_arr[@]}"; do
-      local dir_ul="${m_url}/${rep_id}/os/${tgt_ar}/"
-      local hit_fn
-      hit_fn="$(curl -fsSL --max-time 15 -A "release-arch-pkg/1.0" "$dir_ul" 2>/dev/null \
-        | grep -oE "${pkg_nm}-[^\"'<>[:space:]]+-(x86_64|any|aarch64)\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
-        | sort -V \
-        | tail -n 1 || true)"
-      if [[ -n "$hit_fn" ]]; then
-        local ext_vr
-        ext_vr="$(printf '%s' "$hit_fn" | sed -E "s/^${pkg_nm}-//; s/-(x86_64|any|aarch64)\.pkg\.tar\..*$//")"
-        printf '%s|%s|%s|%s\n' "$rep_id" "$ext_vr" "$hit_fn" "${dir_ul}${hit_fn}"
-        return 0
-      fi
+  local repo_order=()
+  for r_item in "$rep_lb" core extra multilib; do
+    r_item="$(trim_val "$r_item")"
+    [[ -z "$r_item" ]] && continue
+    local exists=0
+    for ex in "${repo_order[@]:-}"; do
+      [[ "$ex" == "$r_item" ]] && exists=1 && break
     done
+    [[ "$exists" -eq 0 ]] && repo_order+=("$r_item")
   done
 
-  return 1
+  local matched_repo=""
+  local matched_ver=""
+  local info_out=""
+
+  for r_item in "${repo_order[@]}"; do
+    if info_out="$(pac_cmd -Si "${r_item}/${pkg_nm}" 2>/dev/null)"; then
+      matched_repo="$r_item"
+      matched_ver="$(printf '%s\n' "$info_out" | awk -F':' '/^Version[[:space:]]*:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')"
+      break
+    fi
+  done
+
+  if [[ -z "$matched_repo" ]]; then
+    if info_out="$(pac_cmd -Si "$pkg_nm" 2>/dev/null)"; then
+      matched_repo="$(printf '%s\n' "$info_out" | awk -F':' '/^Repository[[:space:]]*:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')"
+      matched_ver="$(printf '%s\n' "$info_out" | awk -F':' '/^Version[[:space:]]*:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')"
+    fi
+  fi
+
+  if [[ -z "$matched_repo" ]]; then
+    return 1
+  fi
+
+  local dl_target="${matched_repo}/${pkg_nm}"
+  local before_files after_files arc_path
+
+  rm -f "${pac_cache}/${pkg_nm}-"*.pkg.tar.* 2>/dev/null || true
+
+  if ! pac_cmd -Sw --noconfirm "$dl_target" >/dev/null 2>&1; then
+    return 1
+  fi
+
+  arc_path="$(ls -t "${pac_cache}/${pkg_nm}-"*.pkg.tar.* 2>/dev/null | grep -v '\.sig$' | head -n 1 || true)"
+  if [[ -z "$arc_path" || ! -f "$arc_path" ]]; then
+    return 1
+  fi
+
+  local f_name f_ver d_url
+  f_name="$(basename "$arc_path")"
+  f_ver="$(extract_ver_from_archive "$pkg_nm" "$f_name")"
+  [[ -z "$f_ver" ]] && f_ver="$matched_ver"
+  d_url="pacman://${matched_repo}/${arch_dir}/${f_name}"
+
+  printf '%s|%s|%s|%s|%s\n' "$matched_repo" "$f_ver" "$f_name" "$d_url" "$arc_path"
+  return 0
 }
 
 init_rep() {
@@ -363,12 +418,12 @@ push_rel() {
   pkg_nm="$(trim_val "$raw_pkg_nm")"
 
   local raw_mt
-  if ! raw_mt="$(find_pkg "$pkg_nm" "$rep_lb" "$arch_dir")"; then
-    record_error "$pkg_nm" "could not resolve downloadable package archive"
+  if ! raw_mt="$(find_pkg_via_pacman "$pkg_nm" "$rep_lb")"; then
+    record_error "$pkg_nm" "pacman could not resolve or download package archive"
     return 0
   fi
 
-  IFS='|' read -r r_repo f_ver f_name d_url <<< "$raw_mt"
+  IFS='|' read -r r_repo f_ver f_name d_url cached_arc <<< "$raw_mt"
   local tgt_rp
   tgt_rp="$(make_rep "$pkg_nm")"
   local ful_rp="${gh_org}/${tgt_rp}"
@@ -392,9 +447,9 @@ push_rel() {
   fi
 
   local arc_fp="${pkg_wd}/${f_name}"
-  echo "Downloading '$pkg_nm' ($f_ver) from $d_url ..."
-  if ! curl -fL --retry 3 --retry-delay 2 --max-time 120 -A "release-arch-pkg/1.0" -o "$arc_fp" "$d_url"; then
-    record_error "$pkg_nm" "failed downloading archive (${d_url})"
+  echo "Using pacman cached archive for '$pkg_nm' ($f_ver): $cached_arc"
+  if ! cp -f "$cached_arc" "$arc_fp"; then
+    record_error "$pkg_nm" "failed copying cached archive (${cached_arc})"
     rm -rf "$pkg_wd"
     return 0
   fi
@@ -410,7 +465,7 @@ Automated Arch Linux package release for **${pkg_nm}**.
 - **Package**: \`${pkg_nm}\`
 - **Version**: \`${f_ver}\`
 - **Archive**: \`${f_name}\`
-- **Mirror**: \`${d_url}\`
+- **Source**: \`${r_repo}/${arch_dir}\`
 EOF
 )
 
@@ -457,6 +512,7 @@ main() {
     local one_pk
     one_pk="$(trim_val "$1")"
     local one_rp="${2:-$pack_id}"
+    init_pacman_env "$one_rp" "$arch_dir"
     push_rel "$one_pk" "$one_rp"
     notify_release_batch "Upload Release"
     return 0
@@ -484,6 +540,8 @@ main() {
     notify_release_batch "Upload Release"
     exit 1
   fi
+
+  init_pacman_env "$rep_lb" "$arch_dir"
 
   local row_no=0
   local run_cnt=0

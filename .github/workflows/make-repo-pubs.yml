@@ -69,9 +69,29 @@ on:
 jobs:
   release:
     runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+      options: --user root
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: prepare system dependencies
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "%s" "prepare system dependencies" > /tmp/boot_step.name; echo "Step [prepare system dependencies] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
+
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm git github-cli jq unzip sudo
+
+      - name: prepare unprivileged user
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "%s" "prepare unprivileged user" > /tmp/boot_step.name; echo "Step [prepare unprivileged user] failed (exit=$?) at line $LINENO: $BASH_COMMAND" > /tmp/boot_error.log' ERR
+
+          useradd -m builder || true
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
 
       - name: Run release script
         env:
