@@ -62,7 +62,7 @@ jobs:
           pacman -Sy --noconfirm
 
           source engine/help/send-tele-sign.sh
-          source engine/pool/pool-pack-name.sh
+          source engine/pack/pool-pack-name.sh
 
           pool_pack_getall "${PACK_DIR}/core.txt" "${PACK_DIR}/extra.txt" "${PACK_DIR}/cover.txt" "no"
           ls -lh "${PACK_DIR}"
