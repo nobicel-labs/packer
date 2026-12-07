@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
+# Dump Arch Linux repository package lists (core, extra, cover) into .git/pack
 
 set -euo pipefail
 
-GIT_DIR_PATH="$(git rev-parse --git-dir 2>/dev/null || true)"
-PACK_DIR="${GIT_DIR_PATH:-../../.git}/pack"
+_pool_pack_repo_root() {
+    local root
+    root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    if [[ -n "$root" ]]; then
+        printf '%s' "$root"
+        return 0
+    fi
+    pwd
+}
+
+REPO_ROOT="$(_pool_pack_repo_root)"
+PACK_DIR="${PACK_DIR:-${REPO_ROOT}/.git/pack}"
 
 _pool_pack_require_pacman() {
-
     if ! command -v pacman >/dev/null 2>&1; then
         echo "Error: pacman tidak ditemukan di sistem ini." >&2
         return 1
@@ -15,15 +25,17 @@ _pool_pack_require_pacman() {
 }
 
 _pool_pack_sync_if_needed() {
-
     local sync_mode="${1:-no}"
     if [[ "$sync_mode" == "--sync" || "$sync_mode" == "yes" ]]; then
-        sudo pacman -Sy
+        if command -v sudo >/dev/null 2>&1; then
+            sudo pacman -Sy --noconfirm
+        else
+            pacman -Sy --noconfirm
+        fi
     fi
 }
 
 _pool_pack_dump_repo() {
-
     local repo="$1"
     local output_file="$2"
 
@@ -32,9 +44,7 @@ _pool_pack_dump_repo() {
     echo "Selesai. Total package ($repo) tersimpan di '$output_file': $(wc -l < "$output_file")"
 }
 
-
 pool_pack_allpac() {
-
     local output_file="${1:-${PACK_DIR}/core.txt}"
     local synchronizer="${2:-no}"
 
@@ -42,7 +52,6 @@ pool_pack_allpac() {
     _pool_pack_sync_if_needed "$synchronizer"
     _pool_pack_dump_repo "core" "$output_file"
 }
-
 
 pool_pack_extras() {
     local output_file="${1:-${PACK_DIR}/extra.txt}"
@@ -52,7 +61,6 @@ pool_pack_extras() {
     _pool_pack_sync_if_needed "$synchronizer"
     _pool_pack_dump_repo "extra" "$output_file"
 }
-
 
 pool_pack_getall() {
     local core_file="${1:-${PACK_DIR}/core.txt}"
@@ -71,6 +79,6 @@ pool_pack_getall() {
     echo "Done. Total combined packages (core + extra) written to '$cover_file': $(wc -l < "$cover_file")"
 }
 
-pool_pack_allpac &&
-pool_pack_getall &&
-pool_pack_extras
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    pool_pack_getall "${PACK_DIR}/core.txt" "${PACK_DIR}/extra.txt" "${PACK_DIR}/cover.txt" "${1:-no}"
+fi

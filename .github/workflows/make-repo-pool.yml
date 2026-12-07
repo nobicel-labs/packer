@@ -1,40 +1,94 @@
-name: Autocreate Repo
+name: Auto Create Repo
 
 on:
   workflow_dispatch:
     inputs:
       gh_org:
-        description: "Organization"
+        description: "Organization (kosongkan untuk pakai owner repo saat ini)"
         required: false
         type: string
       pack_name:
-        description: "Type"
+        description: "Type (extra, core, atau cover)"
         required: true
         default: "extra"
         type: string
       start_line:
-        description: "Iteration"
+        description: "Iteration (mulai dari baris ke-)"
         required: false
         default: "1"
         type: string
       max_repos:
-        description: "Colldown"
+        description: "Colldown / batas repo per run (0 = semua)"
         required: false
         default: "20"
         type: string
+      create_repos:
+        description: "Jalankan pembuatan repo setelah dump paket?"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+  push:
+    branches: [main]
+    paths:
+      - engine/pool/pool-pack-name.sh
 
 permissions:
   contents: read
 
 jobs:
-  run-pool:
+  pool:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Pool Package Names
+        shell: bash
+        env:
+          TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
+          TELE_GROUP: ${{ secrets.ROOT_CHATS }}
+        run: |
+          set -euo pipefail
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm
+
+          source engine/help/send-tele-sign.sh
+          source engine/pool/pool-pack-name.sh
+
+          pool_pack_getall "${PACK_DIR}/core.txt" "${PACK_DIR}/extra.txt" "${PACK_DIR}/cover.txt" "no"
+          ls -lh "${PACK_DIR}"
+
+          message=$(printf "POOL PACKAGE NAMES READY\n\ncore.txt: %s\nextra.txt: %s\ncover.txt: %s\nBranch: %s\nRun ID: %s\n" \
+            "$(wc -l < "${PACK_DIR}/core.txt")" \
+            "$(wc -l < "${PACK_DIR}/extra.txt")" \
+            "$(wc -l < "${PACK_DIR}/cover.txt")" \
+            "${GITHUB_REF_NAME}" \
+            "${GITHUB_RUN_ID}")
+
+          send_tele "$message"
+
+      - name: Upload package lists
+        uses: actions/upload-artifact@v4
+        with:
+          name: pool-pack
+          path: .git/pack/*.txt
+
+  create-repos:
+    needs: pool
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.create_repos == 'true') ||
+      (github.event_name == 'push')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-
-      - name: Checkout package lists
+      - name: Download package lists artifact
         uses: actions/download-artifact@v4
         with:
           name: pool-pack
@@ -44,9 +98,9 @@ jobs:
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
           github_repo_token: ${{ secrets.ORGZ_TOKEN }}
-          PACK_NAME: ${{ inputs.pack_name }}
-          START_LINE: ${{ inputs.start_line }}
-          MAX_REPOS: ${{ inputs.max_repos }}
+          PACK_NAME: ${{ inputs.pack_name || 'extra' }}
+          START_LINE: ${{ inputs.start_line || '1' }}
+          MAX_REPOS: ${{ inputs.max_repos || '20' }}
         run: |
           chmod +x engine/make/make-repo-pool.sh
           ./engine/make/make-repo-pool.sh
