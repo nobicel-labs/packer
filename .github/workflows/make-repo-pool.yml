@@ -8,10 +8,14 @@ on:
         required: false
         type: string
       pack_name:
-        description: "Type (extra, core, atau cover)"
+        description: "Nama pack (extra, core, atau cover)"
         required: true
         default: "extra"
-        type: string
+        type: choice
+        options:
+          - "extra"
+          - "core"
+          - "cover"
       start_line:
         description: "Iteration (mulai dari baris ke-)"
         required: false
