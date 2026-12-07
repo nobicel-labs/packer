@@ -7,6 +7,10 @@ on:
         description: "Organization"
         required: true
         default: ""
+      max_runs:
+        description: "Testing (e.g. 3 = no cool-down & stop after 3 runs; 0 = unlimited)"
+        required: false
+        default: "0"
       repo_count:
         description: "Repos per run (safe default: 10, 0 = all remaining)"
         required: true
@@ -31,10 +35,6 @@ on:
         description: "Cool-down minutes for normal runs (ignored during trial max_runs > 0)"
         required: false
         default: "5"
-      max_runs:
-        description: "Trial max runs (e.g. 3 = no cool-down & stop after 3 runs; 0 = unlimited)"
-        required: false
-        default: "0"
       current_run:
         description: "Current run sequence number (start at 1)"
         required: false
