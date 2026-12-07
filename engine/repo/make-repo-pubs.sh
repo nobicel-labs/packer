@@ -8,8 +8,8 @@ if [[ ! -d "$base_dir" ]]; then
 fi
 
 if [[ ! -d "$base_dir" ]]; then
-  echo "Warning: target directory '$base_dir' does not exist." >&2
-  exit 0
+  echo "Error: target directory '$base_dir' does not exist." >&2
+  exit 1
 fi
 
 gh_org="${gh_org:-${GH_ORG:-${GITHUB_REPOSITORY_OWNER:-}}}"
@@ -228,6 +228,13 @@ push_rel() {
     purge_release_and_tag "$ful_rp" "$tag_id"
   fi
 
+  local default_br
+  default_br="$(gh api "repos/${ful_rp}" --jq '.default_branch // empty' 2>/dev/null || true)"
+  if [[ -z "$default_br" ]] || ! gh api "repos/${ful_rp}/branches/${default_br}" >/dev/null 2>&1; then
+    echo "Warning: repository '$ful_rp' is empty (no default branch/commit); skipping download." >&2
+    return 0
+  fi
+
   local pkg_wd="${tmp_dir}/${tgt_rp}"
   mkdir -p "$pkg_wd"
 
@@ -349,5 +356,3 @@ main() {
 
   echo "Completed release batch: processed $run_cnt packages from $lst_fp."
 }
-
-main "$@"
