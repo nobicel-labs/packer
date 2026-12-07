@@ -7,6 +7,11 @@ if [[ ! -d "$base_dir" ]]; then
   base_dir="$(git -C "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" rev-parse --show-toplevel 2>/dev/null || pwd)"
 fi
 
+if [[ ! -d "$base_dir" ]]; then
+  echo "Warning: target directory '$base_dir' does not exist." >&2
+  exit 0
+fi
+
 gh_org="${gh_org:-${GH_ORG:-${GITHUB_REPOSITORY_OWNER:-}}}"
 gh_tok="${gh_tok:-${GH_TOKEN:-${GITHUB_TOKEN:-}}}"
 pack_id="${pack_id:-${PACK_NAME:-extra}}"
@@ -299,6 +304,13 @@ main() {
 
   local lst_fp
   lst_fp="$(find_lst)"
+  local lst_dir
+  lst_dir="$(dirname "$lst_fp")"
+  if [[ ! -d "$lst_dir" ]]; then
+    echo "Error: target pack directory '$lst_dir' does not exist." >&2
+    exit 1
+  fi
+
   local rep_lb="${rep_lbl:-$(basename "$lst_fp" .txt)}"
   rep_lb="$(printf '%s' "$rep_lb" | tr -d '\r\n' | xargs)"
 
