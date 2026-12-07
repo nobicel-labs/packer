@@ -49,8 +49,10 @@ _repo_json_escape() {
     local str="$1"
     str="${str//\\/\\\\}"
     str="${str//\"/\\\"}"
-    str="${str//$'\n'/\\n}"
-    str="${str//$'\r'/}"
+    str="${str//$'
+'/\\n}"
+    str="${str//$'
+'/}"
     printf '%s' "$str"
 }
 
@@ -78,7 +80,7 @@ _repo_fetch_arch_desc() {
 
         desc=$(printf '%s' "$html" \
             | tr '\n' ' ' \
-            | sed -n 's/.*<meta[^>]*name=["'\'']description["'\''][^>]*content=["'\'']\([^"'\'']*\)["'\''].*/\1/p' \
+            | sed -n 's/.*<meta[^>]*name=["'''']description["'''][^>]*content=["'''']\([^"'''']*\)["''''].*/\1/p' \
             | sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g' \
             | xargs)
 

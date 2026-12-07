@@ -73,6 +73,7 @@ repo_run_safe_batch() {
     fi
 
     repo_root="$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' "$base_dir")"
+    rm -rf "${repo_root}/.git/repos"
     pack_dir="${repo_root}/.git/pack"
 
     if [[ ! -f "${pack_dir}/core.txt" || ! -f "${pack_dir}/extra.txt" || ! -f "${pack_dir}/cover.txt" ]]; then
