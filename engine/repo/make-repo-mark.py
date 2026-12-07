@@ -328,7 +328,12 @@ def fetch_arch_package_html(pkg_name: str, repo_label: str) -> tuple[str, str]:
     return "", ""
 
 
-def replace_markdown_table(lines: list[str], header_pattern: re.Pattern[str], new_rows: list[str]) -> list[str]:
+def replace_markdown_table(
+    lines: list[str],
+    header_pattern: re.Pattern[str],
+    new_rows: list[str],
+    skip_blank_inside: bool = False,
+) -> list[str]:
     result: list[str] = []
     i = 0
     n = len(lines)
@@ -340,8 +345,20 @@ def replace_markdown_table(lines: list[str], header_pattern: re.Pattern[str], ne
             result.extend(new_rows)
             replaced = True
             i += 1
-            while i < n and lines[i].lstrip().startswith("|"):
-                i += 1
+            while i < n:
+                stripped = lines[i].strip()
+                if stripped.startswith("|"):
+                    i += 1
+                    continue
+                if skip_blank_inside and stripped == "":
+                    # Cek apakah masih ada baris tabel (|) setelah baris kosong ini
+                    j = i + 1
+                    while j < n and lines[j].strip() == "":
+                        j += 1
+                    if j < n and lines[j].strip().startswith("|"):
+                        i += 1
+                        continue
+                break
             continue
         result.append(line)
         i += 1
@@ -444,11 +461,13 @@ def update_readme_for_pkg(
         lines,
         re.compile(r"^\|\s*Meta\s*\|\s*Description\s*\|", re.IGNORECASE),
         meta_rows,
+        skip_blank_inside=False,
     )
     lines = replace_markdown_table(
         lines,
         re.compile(r"^\|\s*Dependencies\s*\|\s*Make Dependencies\s*\|", re.IGNORECASE),
         dep_rows,
+        skip_blank_inside=True,
     )
 
     updated_content = "\n".join(lines)
