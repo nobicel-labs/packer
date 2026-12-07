@@ -59,7 +59,7 @@ jobs:
       - name: Run release script
         env:
           gh_org: ${{ vars.GH_ORG || github.repository_owner }}
-          gh_tok: ${{ secrets.GH_TOKEN || github.token }}
+          gh_tok: ${{ secrets.ORGZ_TOKEN || github.token }}
           pack_id: ${{ inputs.pack_name || 'extra' }}
           arch_id: ${{ inputs.arch || 'x86_64' }}
           line_idx: ${{ inputs.start_line || '1' }}
