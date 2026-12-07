@@ -27,9 +27,9 @@ _batch_load_helpers() {
     local base_dir="$1"
     local f
     local files=(
-        "${base_dir}/engine/repo/make-pool-repo.sh"
-        "${base_dir}/engine/help/tele.sh"
-        "${base_dir}/engine/help/wait-taks-help.sh"
+        "${base_dir}/engine/make/make-repo-pool.sh"
+        "${base_dir}/engine/help/send-tele-sign.sh"
+        "${base_dir}/engine/help/wait-task-help.sh"
     )
 
     for f in "${files[@]}"; do
@@ -208,7 +208,7 @@ repo_run_safe_batch() {
             curl -fsSL -X POST \
                 -H "Authorization: Bearer ${gh_token}" \
                 -H "Accept: application/vnd.github+json" \
-                "https://api.github.com/repos/${gh_repo}/actions/workflows/wait-task.yml/dispatches" \
+                "https://api.github.com/repos/${gh_repo}/actions/workflows/wat-task.yml/dispatches" \
                 -d "$outer_payload" >/dev/null
             chained="true"
         fi

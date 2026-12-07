@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       org:
-        description: "Organization"
+        description: "Organization (empty = current repo owner)"
         required: false
         default: ""
       max_runs:
@@ -88,6 +88,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
+          github_repo_owner: ${{ github.repository_owner }}
           TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
           TELE_GROUP: ${{ secrets.TEAM_CHATS }}
           github_orgs_names: ${{ inputs.org }}
@@ -112,6 +113,4 @@ jobs:
           pacman-key --populate archlinux
 
           chmod +x engine/repo/make-repo-batch.sh
-          source engine/repo/make-repo-batch.sh
-
-          repo_run_safe_batch
+          bash engine/repo/make-repo-batch.sh
