@@ -69,4 +69,4 @@ jobs:
           gap_sec: ${{ inputs.sleep_sec || '1' }}
           list_fp: ${{ inputs.list_file || '' }}
           frc_bld: ${{ inputs.force }}
-        run: bash engine/repo/release-arch-pkg.sh
+        run: bash engine/repo/make-repo-pubs.sh
