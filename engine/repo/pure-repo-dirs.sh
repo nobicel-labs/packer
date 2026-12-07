@@ -14,7 +14,7 @@ fi
 
 # shellcheck source=engine/repo/make-repo-pool.sh
 source "$MAKE_REPO_SCRIPT"
-
+delete_skip=false
 delete_dry_run="${delete_dry_run:-${DRY_RUN:-true}}"
 delete_sleep_sec="${delete_sleep_sec:-${SLEEP_SEC:-1}}"
 
@@ -53,6 +53,7 @@ _repo_delete_on_github_org_curl() {
             404)
                 rm -f "$response_file" "$header_file"
                 echo "GitHub org repo not found (404), skipping: ${org_name}/${repo_name}"
+                delete_skip=true
                 return 0
                 ;;
             429|403|500|502|503|504|000)
@@ -159,6 +160,10 @@ repo_delete_pack() {
 
         if (( line_num < start_idx )); then
             continue
+        fi
+
+        if [[ delete_skip == true ]];then
+            break
         fi
 
         if (( max_count > 0 && processed >= max_count )); then
