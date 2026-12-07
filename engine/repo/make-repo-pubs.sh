@@ -2,139 +2,151 @@
 # Al Muhdil Karim <null@yuros.org>
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || cd "$SCRIPT_DIR/../.." && pwd)"
+base_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_dir="$(git -C "$base_dir" rev-parse --show-toplevel 2>/dev/null || cd "$base_dir/../.." && pwd)"
+repo_dir="$(printf '%s' "$repo_dir" | tr -d '\r\n' | xargs)"
 
-GH_ORG="${GH_ORG:-${github_orgs_names:-${github_repo_owner:-${GITHUB_REPOSITORY_OWNER:-}}}}"
-GH_TOKEN="${GH_TOKEN:-${github_repo_token:-${GITHUB_TOKEN:-}}}"
-PACK_NAME="${PACK_NAME:-extra}"
-ARCH="${ARCH:-x86_64}"
-START_LINE="${START_LINE:-1}"
-MAX_REPOS="${MAX_REPOS:-0}"
-REPO_PREFIX="${REPO_PREFIX:-${repo_name_prefixs:-}}"
-RELEASE_TAG_PREFIX="${RELEASE_TAG_PREFIX:-}"
-SLEEP_SEC="${SLEEP_SEC:-1}"
+gh_org="${gh_org:-${GH_ORG:-${github_orgs_names:-${github_repo_owner:-${GITHUB_REPOSITORY_OWNER:-}}}}}"
+gh_tok="${gh_tok:-${GH_TOKEN:-${github_repo_token:-${GITHUB_TOKEN:-}}}}"
+pack_id="${pack_id:-${PACK_NAME:-extra}}"
+arch_id="${arch_id:-${ARCH:-x86_64}}"
+line_idx="${line_idx:-${START_LINE:-1}}"
+max_cnt="${max_cnt:-${MAX_REPOS:-0}}"
+pre_rep="${pre_rep:-${REPO_PREFIX:-${repo_name_prefixs:-}}}"
+pre_tag="${pre_tag:-${RELEASE_TAG_PREFIX:-}}"
+gap_sec="${gap_sec:-${SLEEP_SEC:-1}}"
+list_fp="${list_fp:-${LIST_FILE:-}}"
 
-WORK_ROOT="${TMPDIR:-/tmp}/radova-release-work"
-mkdir -p "$WORK_ROOT"
+gh_org="$(printf '%s' "$gh_org" | tr -d '\r\n' | xargs)"
+gh_tok="$(printf '%s' "$gh_tok" | tr -d '\r\n' | xargs)"
+pack_id="$(printf '%s' "$pack_id" | tr -d '\r\n' | xargs)"
+arch_id="$(printf '%s' "$arch_id" | tr -d '\r\n' | xargs)"
+line_idx="$(printf '%s' "$line_idx" | tr -d '\r\n' | xargs)"
+max_cnt="$(printf '%s' "$max_cnt" | tr -d '\r\n' | xargs)"
+pre_rep="$(printf '%s' "$pre_rep" | tr -d '\r\n' | xargs)"
+pre_tag="$(printf '%s' "$pre_tag" | tr -d '\r\n' | xargs)"
+gap_sec="$(printf '%s' "$gap_sec" | tr -d '\r\n' | xargs)"
+list_fp="$(printf '%s' "$list_fp" | tr -d '\r\n' | xargs)"
 
-if [[ -z "$GH_ORG" ]]; then
-  echo "Error: target organization (GH_ORG) is not set." >&2
+tmp_dir="${TMPDIR:-/tmp}/radova-release-work"
+mkdir -p "$tmp_dir"
+
+if [[ -z "$gh_org" ]]; then
+  echo "Error: target organization (gh_org) is not set." >&2
   exit 1
 fi
 
-if [[ -z "$GH_TOKEN" ]]; then
-  echo "Error: token (GH_TOKEN / github_repo_token) is not set." >&2
+if [[ -z "$gh_tok" ]]; then
+  echo "Error: token (gh_tok) is not set." >&2
   exit 1
 fi
 
-export GH_TOKEN
-export GITHUB_TOKEN="$GH_TOKEN"
+export GH_TOKEN="$gh_tok"
+export GITHUB_TOKEN="$gh_tok"
 
-clean_pkg_name() {
-  local raw="$1"
-  raw="${raw//$'\r'/}"
-  echo "$raw" | xargs
+trim_val() {
+  local raw_in="$1"
+  raw_in="${raw_in//$''/}"
+  raw_in="${raw_in//$'
+'/}"
+  echo "$raw_in" | xargs
 }
 
-sanitize_repo_name() {
-  local name
-  name="$(clean_pkg_name "$1")"
-  name="${name//++/ -plus- }"
-  name="$(echo "$name" | sed -E 's/[^A-Za-z0-9._-]+/-/g')"
-  name="$(echo "$name" | xargs | tr ' ' '-')"
-  name="$(echo "$name" | sed -E 's/-{2,}/-/g; s/^-+//; s/-+$//')"
-  echo "$name"
+slug_rep() {
+  local out_nm
+  out_nm="$(trim_val "$1")"
+  out_nm="${out_nm//++/ -plus- }"
+  out_nm="$(echo "$out_nm" | sed -E 's/[^A-Za-z0-9._-]+/-/g')"
+  out_nm="$(echo "$out_nm" | xargs | tr ' ' '-')"
+  out_nm="$(echo "$out_nm" | sed -E 's/-{2,}/-/g; s/^-+//; s/-+$//')"
+  echo "$out_nm"
 }
 
-build_target_repo() {
-  local pkg_name="$1"
-  local sanitized
-  sanitized="$(sanitize_repo_name "$pkg_name")"
-  if [[ -n "$REPO_PREFIX" && "$sanitized" != "$REPO_PREFIX"* ]]; then
-    echo "${REPO_PREFIX}${sanitized}"
+make_rep() {
+  local pkg_nm="$1"
+  local rep_nm
+  rep_nm="$(slug_rep "$pkg_nm")"
+  if [[ -n "$pre_rep" && "$rep_nm" != "$pre_rep"* ]]; then
+    echo "${pre_rep}${rep_nm}"
   else
-    echo "$sanitized"
+    echo "$rep_nm"
   fi
 }
 
-resolve_list_file() {
-  if [[ -n "${LIST_FILE:-}" ]]; then
-    if [[ "$LIST_FILE" = /* ]]; then
-      echo "$LIST_FILE"
+find_lst() {
+  if [[ -n "$list_fp" ]]; then
+    if [[ "$list_fp" == "$repo_dir"/* || "$list_fp" == /* ]]; then
+      echo "$list_fp"
     else
-      echo "$REPO_ROOT/$LIST_FILE"
+      echo "$repo_dir/$list_fp"
     fi
     return 0
   fi
 
-  local staged_path="$REPO_ROOT/staged/arch/${PACK_NAME}.txt"
-  local legacy_path="$REPO_ROOT/.git/pack/${PACK_NAME}.txt"
+  local stg_fp="$repo_dir/staged/arch/${pack_id}.txt"
+  local leg_fp="$repo_dir/.git/pack/${pack_id}.txt"
 
-  if [[ -f "$staged_path" ]]; then
-    echo "$staged_path"
-  elif [[ -f "$legacy_path" ]]; then
-    echo "$legacy_path"
+  if [[ -f "$stg_fp" ]]; then
+    echo "$stg_fp"
+  elif [[ -f "$leg_fp" ]]; then
+    echo "$leg_fp"
   else
-    echo "$staged_path"
+    echo "$stg_fp"
   fi
 }
 
-# Mencari URL unduhan paket (.pkg.tar.*) dari mirror/API Arch Linux
-resolve_pkg_download_info() {
-  local pkg_name="$1"
-  local preferred_repo="$2"
-  local target_arch="$3"
+find_pkg() {
+  local pkg_nm="$1"
+  local pref_r="$2"
+  local tgt_ar="$3"
 
-  local repo_candidates=()
-  for r in "$preferred_repo" extra core multilib; do
-    if [[ -n "$r" ]]; then
-      local seen=0
-      for existing in "${repo_candidates[@]:-}"; do
-        [[ "$existing" == "$r" ]] && seen=1 && break
+  local rep_arr=()
+  for r_item in "$pref_r" extra core multilib; do
+    if [[ -n "$r_item" ]]; then
+      local has_it=0
+      for ex_item in "${rep_arr[@]:-}"; do
+        [[ "$ex_item" == "$r_item" ]] && has_it=1 && break
       done
-      [[ "$seen" -eq 0 ]] && repo_candidates+=("$r")
+      [[ "$has_it" -eq 0 ]] && rep_arr+=("$r_item")
     fi
   done
 
-  local mirrors=(
+  local mir_arr=(
     "https://geo.mirror.pkgbuild.com"
     "https://mirror.rackspace.com/archlinux"
     "https://mirrors.kernel.org/archlinux"
   )
 
-  for repo_name in "${repo_candidates[@]}"; do
-    # 1. Coba lewat Arch Linux Package JSON API
-    local api_url="https://archlinux.org/packages/${repo_name}/${target_arch}/${pkg_name}/json/"
-    local api_json
-    if api_json="$(curl -fsSL --max-time 15 -A "release-arch-pkg/1.0" "$api_url" 2>/dev/null)"; then
-      local pkg_ver pkg_rel filename
-      pkg_ver="$(echo "$api_json" | jq -r '.pkgver // empty')"
-      pkg_rel="$(echo "$api_json" | jq -r '.pkgrel // empty')"
-      if [[ -n "$pkg_ver" && -n "$pkg_rel" ]]; then
-        filename="${pkg_name}-${pkg_ver}-${pkg_rel}-${target_arch}.pkg.tar.zst"
-        for m in "${mirrors[@]}"; do
-          local candidate_url="${m}/${repo_name}/os/${target_arch}/${filename}"
-          if curl -fsSIL --max-time 10 "$candidate_url" >/dev/null 2>&1; then
-            echo "${repo_name}|${pkg_ver}-${pkg_rel}|${filename}|${candidate_url}"
+  for rep_id in "${rep_arr[@]}"; do
+    local api_ul="https://archlinux.org/packages/${rep_id}/${tgt_ar}/${pkg_nm}/json/"
+    local api_js
+    if api_js="$(curl -fsSL --max-time 15 -A "release-arch-pkg/1.0" "$api_ul" 2>/dev/null)"; then
+      local p_ver p_rel f_name
+      p_ver="$(echo "$api_js" | jq -r '.pkgver // empty')"
+      p_rel="$(echo "$api_js" | jq -r '.pkgrel // empty')"
+      if [[ -n "$p_ver" && -n "$p_rel" ]]; then
+        f_name="${pkg_nm}-${p_ver}-${p_rel}-${tgt_ar}.pkg.tar.zst"
+        for m_url in "${mir_arr[@]}"; do
+          local try_ul="${m_url}/${rep_id}/os/${tgt_ar}/${f_name}"
+          if curl -fsSIL --max-time 10 "$try_ul" >/dev/null 2>&1; then
+            echo "${rep_id}|${p_ver}-${p_rel}|${f_name}|${try_ul}"
             return 0
           fi
         done
       fi
     fi
 
-    # 2. Fallback: scraping direktori index mirror untuk mencocokkan nama file paket
-    for m in "${mirrors[@]}"; do
-      local dir_url="${m}/${repo_name}/os/${target_arch}/"
-      local matched_file
-      matched_file="$(curl -fsSL --max-time 15 "$dir_url" 2>/dev/null \
-        | grep -oE "${pkg_name}-[^\"'<>[:space:]]+\\.(pkg\\.tar\\.(zst|xz|gz|bz2|lz4))" \
+    for m_url in "${mir_arr[@]}"; do
+      local dir_ul="${m_url}/${rep_id}/os/${tgt_ar}/"
+      local hit_fn
+      hit_fn="$(curl -fsSL --max-time 15 "$dir_ul" 2>/dev/null \
+        | grep -oE "${pkg_nm}-[^\"\'<>[:space:]]+\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
         | sort -V \
         | tail -n 1 || true)"
-      if [[ -n "$matched_file" ]]; then
-        local ver_extract
-        ver_extract="$(echo "$matched_file" | sed -E "s/^${pkg_name}-//; s/-(x86_64|any|aarch64)\\.pkg\\.tar\\..*$//")"
-        echo "${repo_name}|${ver_extract}|${matched_file}|${dir_url}${matched_file}"
+      if [[ -n "$hit_fn" ]]; then
+        local ext_vr
+        ext_vr="$(echo "$hit_fn" | sed -E "s/^${pkg_nm}-//; s/-(x86_64|any|aarch64)\.pkg\.tar\..*$//")"
+        echo "${rep_id}|${ext_vr}|${hit_fn}|${dir_ul}${hit_fn}"
         return 0
       fi
     done
@@ -143,125 +155,126 @@ resolve_pkg_download_info() {
   return 1
 }
 
-ensure_org_repo_exists() {
-  local full_repo="$1"
-  local pkg_name="$2"
-  local repo_label="$3"
+init_rep() {
+  local ful_rp="$1"
+  local pkg_nm="$2"
+  local rep_lb="$3"
 
-  if gh repo view "$full_repo" >/dev/null 2>&1; then
+  if gh repo view "$ful_rp" >/dev/null 2>&1; then
     return 0
   fi
 
-  echo "Repository '$full_repo' not found, creating in organization '$GH_ORG'..."
-  gh repo create "$full_repo" \
+  echo "Repository '$ful_rp' not found, creating in organization '$gh_org'..."
+  gh repo create "$ful_rp" \
     --public \
-    --description "Arch Linux package ${pkg_name} (${repo_label})" >/dev/null
+    --description "Arch Linux package ${pkg_nm} (${rep_lb})" >/dev/null
 }
 
-publish_package_release() {
-  local pkg_name="$1"
-  local repo_label="$2"
+push_rel() {
+  local pkg_nm="$1"
+  local rep_lb="$2"
 
-  local info
-  if ! info="$(resolve_pkg_download_info "$pkg_name" "$repo_label" "$ARCH")"; then
-    echo "Warning: could not resolve downloadable package archive for '$pkg_name', skipping." >&2
+  local raw_mt
+  if ! raw_mt="$(find_pkg "$pkg_nm" "$rep_lb" "$arch_id")"; then
+    echo "Warning: could not resolve downloadable package archive for '$pkg_nm', skipping." >&2
     return 0
   fi
 
-  IFS='|' read -r resolved_repo full_ver archive_name download_url <<< "$info"
-  local target_repo_name
-  target_repo_name="$(build_target_repo "$pkg_name")"
-  local full_repo="${GH_ORG}/${target_repo_name}"
+  IFS='|' read -r r_repo f_ver f_name d_url <<< "$raw_mt"
+  local tgt_rp
+  tgt_rp="$(make_rep "$pkg_nm")"
+  local ful_rp="${gh_org}/${tgt_rp}"
 
-  ensure_org_repo_exists "$full_repo" "$pkg_name" "$resolved_repo"
+  init_rep "$ful_rp" "$pkg_nm" "$r_repo"
 
-  local pkg_tmp_dir="${WORK_ROOT}/${target_repo_name}"
-  rm -rf "$pkg_tmp_dir"
-  mkdir -p "$pkg_tmp_dir"
+  local pkg_wd="${tmp_dir}/${tgt_rp}"
+  rm -rf "$pkg_wd"
+  mkdir -p "$pkg_wd"
 
-  local archive_path="${pkg_tmp_dir}/${archive_name}"
-  echo "Downloading '$pkg_name' ($full_ver) from $download_url ..."
-  curl -fL --retry 3 --retry-delay 2 --max-time 120 -o "$archive_path" "$download_url"
+  local arc_fp="${pkg_wd}/${f_name}"
+  echo "Downloading '$pkg_nm' ($f_ver) from $d_url ..."
+  curl -fL --retry 3 --retry-delay 2 --max-time 120 -o "$arc_fp" "$d_url"
 
-  local sha256_file="${archive_path}.sha256"
-  sha256sum "$archive_path" > "$sha256_file"
+  local sum_fp="${arc_fp}.sha256"
+  sha256sum "$arc_fp" > "$sum_fp"
 
-  local tag_name="${RELEASE_TAG_PREFIX}${full_ver}"
-  local release_title="${pkg_name} ${full_ver} (${resolved_repo}/${ARCH})"
-  local release_notes
-  release_notes=$(cat <<EOF
-Automated Arch Linux package release for **${pkg_name}**.
+  local tag_id="${pre_tag}${f_ver}"
+  local rel_tt="${pkg_nm} ${f_ver} (${r_repo}/${arch_id})"
+  local rel_nt
+  rel_nt=$(cat <<EOF
+Automated Arch Linux package release for **${pkg_nm}**.
 
-- **Package**: \`${pkg_name}\`
-- **Version**: \`${full_ver}\`
-- **Repository**: \`${resolved_repo}\`
-- **Architecture**: \`${ARCH}\`
-- **Archive**: \`${archive_name}\`
+- **Package**: \`${pkg_nm}\`
+- **Version**: \`${f_ver}\`
+- **Repository**: \`${r_repo}\`
+- **Architecture**: \`${arch_id}\`
+- **Archive**: \`${f_name}\`
 EOF
 )
 
-  if gh release view "$tag_name" -R "$full_repo" >/dev/null 2>&1; then
-    echo "Release '$tag_name' already exists on '$full_repo', uploading/clobbering assets..."
-    gh release upload "$tag_name" "$archive_path" "$sha256_file" -R "$full_repo" --clobber
+  if gh release view "$tag_id" -R "$ful_rp" >/dev/null 2>&1; then
+    echo "Release '$tag_id' already exists on '$ful_rp', uploading/clobbering assets..."
+    gh release upload "$tag_id" "$arc_fp" "$sum_fp" -R "$ful_rp" --clobber
   else
-    echo "Creating release '$tag_name' on '$full_repo'..."
-    gh release create "$tag_name" "$archive_path" "$sha256_file" \
-      -R "$full_repo" \
-      --title "$release_title" \
-      --notes "$release_notes"
+    echo "Creating release '$tag_id' on '$ful_rp'..."
+    gh release create "$tag_id" "$arc_fp" "$sum_fp" \
+      -R "$ful_rp" \
+      --title "$rel_tt" \
+      --notes "$rel_nt"
   fi
 
-  rm -rf "$pkg_tmp_dir"
-  echo "Successfully published release '$tag_name' to '$full_repo'."
+  rm -rf "$pkg_wd"
+  echo "Successfully published release '$tag_id' to '$ful_rp'."
 }
 
 main() {
   if [[ "$#" -ge 1 && -n "${1:-}" ]]; then
-    local single_pkg
-    single_pkg="$(clean_pkg_name "$1")"
-    local single_repo="${2:-$PACK_NAME}"
-    publish_package_release "$single_pkg" "$single_repo"
+    local one_pk
+    one_pk="$(trim_val "$1")"
+    local one_rp="${2:-$pack_id}"
+    push_rel "$one_pk" "$one_rp"
     return 0
   fi
 
-  local list_file
-  list_file="$(resolve_list_file)"
-  local repo_label="${REPO_LABEL:-$(basename "$list_file" .txt)}"
+  local lst_fp
+  lst_fp="$(find_lst)"
+  local rep_lb="${REPO_LABEL:-$(basename "$lst_fp" .txt)}"
+  rep_lb="$(printf '%s' "$rep_lb" | tr -d '\r\n' | xargs)"
 
-  if [[ ! -f "$list_file" ]]; then
-    echo "Error: pack list file not found: '$list_file'" >&2
+  if [[ ! -f "$lst_fp" ]]; then
+    echo "Error: pack list file not found: '$lst_fp'" >&2
     exit 1
   fi
 
-  local line_num=0
-  local processed=0
+  local row_no=0
+  local run_cnt=0
 
-  while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
-    line_num=$((line_num + 1))
-    if [[ "$line_num" -lt "$START_LINE" ]]; then
+  while IFS= read -r raw_ln || [[ -n "$raw_ln" ]]; do
+    row_no=$((row_no + 1))
+    if [[ "$row_no" -lt "$line_idx" ]]; then
       continue
     fi
 
-    local pkg_name
-    pkg_name="$(clean_pkg_name "$raw_line")"
-    if [[ -z "$pkg_name" || "$pkg_name" == \#* ]]; then
+    local pkg_nm
+    pkg_nm="$(trim_val "$raw_ln")"
+    if [[ -z "$pkg_nm" || "$pkg_nm" == \#* ]]; then
       continue
     fi
 
-    if [[ "$MAX_REPOS" -gt 0 && "$processed" -ge "$MAX_REPOS" ]]; then
-      echo "Reached MAX_REPOS ($MAX_REPOS)."
+    if [[ "$max_cnt" -gt 0 && "$run_cnt" -ge "$max_cnt" ]]; then
+      echo "Reached max_cnt ($max_cnt)."
       break
     fi
 
-    publish_package_release "$pkg_name" "$repo_label"
-    processed=$((processed + 1))
+    push_rel "$pkg_nm" "$rep_lb"
+    run_cnt=$((run_cnt + 1))
 
-    if [[ "${SLEEP_SEC}" != "0" ]]; then
-      sleep "$SLEEP_SEC"
+    if [[ "${gap_sec}" != "0" ]]; then
+      sleep "$gap_sec"
     fi
-  done < "$list_file"
+  done < "$lst_fp"
 
-  echo "Completed release batch: processed $processed packages from $list_file."
+  echo "Completed release batch: processed $run_cnt packages from $lst_fp."
 }
 
 main "$@"
