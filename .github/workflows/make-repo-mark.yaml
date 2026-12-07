@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       pack_name:
-        description: "Staged Pack Name (staged/arch/*.txt)"
+        description: "Package Type"
         required: true
         default: "extra"
         type: choice
@@ -17,22 +17,22 @@ on:
           - "core"
           - "cover"
       start_line:
-        description: "Starting From Line"
+        description: "Starting From"
         required: false
         default: "1"
         type: string
       max_repos:
-        description: "Total Process (0 = all)"
+        description: "Total Build"
         required: false
         default: "20"
         type: string
       readme_path:
-        description: "Target README Path Inside Org Repo"
+        description: "README Path"
         required: false
         default: "README.md"
         type: string
       commit_changes:
-        description: "Commit and push README changes to org repo?"
+        description: "Push Result"
         required: false
         default: "true"
         type: choice
