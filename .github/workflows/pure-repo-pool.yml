@@ -1,17 +1,21 @@
-name: Delete Org Repos From Pack
+name: Pure Repo Dirs
 
 on:
   workflow_dispatch:
     inputs:
       gh_org:
-        description: "Organization (kosongkan untuk pakai owner repo saat ini)"
+        description: "Organization"
         required: false
         type: string
       pack_name:
         description: "Nama pack (extra, core, atau cover)"
         required: true
         default: "extra"
-        type: string
+        type: choice
+        options:
+          - "extra"
+          - "core"
+          - "cover"
       start_line:
         description: "Mulai dari baris ke-"
         required: false
@@ -41,14 +45,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify staged/arch pack lists
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh staged/arch/*.txt
+
       - name: Run delete batch script
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
           github_repo_token: ${{ secrets.ORGZ_TOKEN }}
           PACK_NAME: ${{ inputs.pack_name }}
+          LIST_FILE: staged/arch/${{ inputs.pack_name }}.txt
           START_LINE: ${{ inputs.start_line }}
           MAX_REPOS: ${{ inputs.max_repos }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
+          set -euo pipefail
           chmod +x engine/repo/make-repo-pool.sh engine/repo/pure-repo-pool.sh
           ./engine/repo/pure-repo-pool.sh

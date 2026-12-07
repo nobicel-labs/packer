@@ -104,6 +104,31 @@ repo_delete_one() {
     _repo_delete_on_github_org_curl "$target_org" "$org_repo_name"
 }
 
+_repo_resolve_pack_list_file() {
+    local repo_root="$1"
+    local pack_name="$2"
+
+    if [[ -n "${LIST_FILE:-}" ]]; then
+        printf '%s' "$LIST_FILE"
+        return 0
+    fi
+
+    local staged_file="${repo_root}/staged/arch/${pack_name}.txt"
+    local legacy_file="${repo_root}/.git/pack/${pack_name}.txt"
+
+    if [[ -f "$staged_file" ]]; then
+        printf '%s' "$staged_file"
+        return 0
+    fi
+
+    if [[ -f "$legacy_file" ]]; then
+        printf '%s' "$legacy_file"
+        return 0
+    fi
+
+    printf '%s' "$staged_file"
+}
+
 repo_delete_pack() {
     local pack_name="${1:-${PACK_NAME:-extra}}"
     local start_idx="${2:-${START_LINE:-1}}"
@@ -112,7 +137,7 @@ repo_delete_pack() {
 
     local repo_root list_file line_num processed clean_pkg
     repo_root="$(_repo_detect_repo_root)"
-    list_file="${LIST_FILE:-${repo_root}/.git/pack/${pack_name}.txt}"
+    list_file="$(_repo_resolve_pack_list_file "$repo_root" "$pack_name")"
 
     github_orgs_names="${github_orgs_names:-${GH_ORG:-$(_repo_detect_default_org || true)}}"
     github_repo_token="${github_repo_token:-${GH_TOKEN:-}}"
@@ -120,7 +145,7 @@ repo_delete_pack() {
     delete_dry_run="${delete_dry_run:-${DRY_RUN:-true}}"
 
     if [[ ! -f "$list_file" ]]; then
-        echo "Error: pack list file not found: '$list_file'" >&2
+        echo "Error: pack list file not found: '$list_file' (checked staged/arch/*.txt)" >&2
         return 1
     fi
 
