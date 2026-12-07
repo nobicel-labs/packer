@@ -28,9 +28,27 @@ def sanitize_repo_name(name: str) -> str:
     return name
 
 
-def clean_html_text(val: str) -> str:
+def clean_text(val: str) -> str:
     val = html.unescape(val or "")
-    return re.sub(r"\s+", " ", val).strip()
+    val = re.sub(r"\s+", " ", val).strip()
+    val = re.sub(r"\(\s+", "(", val)
+    val = re.sub(r"\s+\)", ")", val)
+    val = re.sub(r"\s+-\s+", " - ", val)
+    val = re.sub(r"\s+,", ",", val)
+    return val.strip()
+
+
+def escape_markdown_cell(val: str) -> str:
+    return val.replace("|", "\\|").strip()
+
+
+def normalize_href(href: str) -> str:
+    href = (href or "").strip()
+    if not href:
+        return ""
+    if href.startswith("/"):
+        return f"https://archlinux.org{href}"
+    return href
 
 
 def run_git(args: list[str], cwd: Path | None = None, check: bool = False) -> subprocess.CompletedProcess[str]:
@@ -135,6 +153,11 @@ def has_make_json(
 
 
 class ArchPackageParser(HTMLParser):
+    VOID_TAGS = {
+        "area", "base", "br", "col", "embed", "hr", "img",
+        "input", "link", "meta", "param", "source", "track", "wbr",
+    }
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.meta_map: dict[str, str] = {}
@@ -152,29 +175,58 @@ class ArchPackageParser(HTMLParser):
         self._th_buf: list[str] = []
         self._td_buf: list[str] = []
 
-        self._in_heading = False
-        self._heading_buf: list[str] = []
-        self._active_dep_key: str | None = None
+        self._active_section: str | None = None  # "depslist" or "reqslist"
+        self._section_depth = 0
         self._in_li = False
-        self._li_buf: list[str] = []
+        self._li_parts: list[str] = []
 
-    @staticmethod
-    def _match_dep_key(heading_text: str) -> str | None:
-        h = clean_html_text(heading_text).lower()
-        patterns = {
-            "deps": r"^dependencies\b",
-            "makedeps": r"^make dependencies\b",
-            "optdeps": r"^optional dependencies\b",
-            "checkdeps": r"^check dependencies\b",
-            "required_by": r"^required by\b",
-        }
-        for key, pat in patterns.items():
-            if re.search(pat, h):
-                return key
-        return None
+        self._in_a = False
+        self._a_href = ""
+        self._a_text: list[str] = []
+
+    def _finalize_li(self) -> None:
+        raw = "".join(self._li_parts)
+        self._in_li = False
+        self._li_parts = []
+        self._in_a = False
+        self._a_href = ""
+        self._a_text = []
+
+        text = clean_text(raw)
+        if not text:
+            return
+
+        if self._active_section == "reqslist":
+            item = escape_markdown_cell(text)
+            if item and item not in self.dep_lists["required_by"]:
+                self.dep_lists["required_by"].append(item)
+            return
+
+        if self._active_section == "depslist":
+            tag_rules = [
+                ("makedeps", r"\(\s*make\s*\)"),
+                ("checkdeps", r"\(\s*check\s*\)"),
+                ("optdeps", r"\(\s*optional\s*\)"),
+                ("deps", r"\(\s*need\s*\)"),
+            ]
+            target_key = "deps"
+            cleaned = text
+
+            for key, pat in tag_rules:
+                if re.search(pat, cleaned, flags=re.IGNORECASE):
+                    target_key = key
+                    cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE)
+
+            cleaned = clean_text(cleaned)
+            cleaned = escape_markdown_cell(cleaned)
+            if cleaned and cleaned not in self.dep_lists[target_key]:
+                self.dep_lists[target_key].append(cleaned)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         t = tag.lower()
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+        elem_id = attr_map.get("id", "").strip().lower()
+
         if t == "tr":
             self._in_tr = True
             self._th_buf = []
@@ -184,13 +236,25 @@ class ArchPackageParser(HTMLParser):
         elif self._in_tr and t == "td":
             self._in_td = True
 
-        if t in ("h2", "h3", "h4"):
-            self._in_heading = True
-            self._heading_buf = []
+        if self._active_section is None and elem_id in ("pkgdepslist", "pkgreqslist"):
+            self._active_section = "depslist" if elem_id == "pkgdepslist" else "reqslist"
+            self._section_depth = 1 if t not in self.VOID_TAGS else 0
+            return
 
-        if self._active_dep_key is not None and t == "li":
-            self._in_li = True
-            self._li_buf = []
+        if self._active_section is not None:
+            if t not in self.VOID_TAGS:
+                self._section_depth += 1
+
+            if t == "li":
+                self._in_li = True
+                self._li_parts = []
+                self._in_a = False
+                self._a_href = ""
+                self._a_text = []
+            elif self._in_li and t == "a":
+                self._in_a = True
+                self._a_href = normalize_href(attr_map.get("href", ""))
+                self._a_text = []
 
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
@@ -199,24 +263,33 @@ class ArchPackageParser(HTMLParser):
         elif self._in_td and t == "td":
             self._in_td = False
         elif self._in_tr and t == "tr":
-            key = clean_html_text("".join(self._th_buf)).rstrip(":").lower()
-            val = clean_html_text("".join(self._td_buf))
+            key = clean_text("".join(self._th_buf)).rstrip(":").lower()
+            val = escape_markdown_cell(clean_text("".join(self._td_buf)))
             if key and key not in self.meta_map:
                 self.meta_map[key] = val
             self._in_tr = False
 
-        if self._in_heading and t in ("h2", "h3", "h4"):
-            self._in_heading = False
-            matched = self._match_dep_key("".join(self._heading_buf))
-            self._active_dep_key = matched
-            self._heading_buf = []
+        if self._active_section is not None:
+            if self._in_li and self._in_a and t == "a":
+                label = clean_text("".join(self._a_text))
+                if label and self._a_href:
+                    self._li_parts.append(f" [{label}]({self._a_href}) ")
+                elif label:
+                    self._li_parts.append(f" {label} ")
+                self._in_a = False
+                self._a_href = ""
+                self._a_text = []
 
-        if self._active_dep_key is not None and self._in_li and t == "li":
-            item = clean_html_text("".join(self._li_buf))
-            if item and item not in self.dep_lists[self._active_dep_key]:
-                self.dep_lists[self._active_dep_key].append(item)
-            self._in_li = False
-            self._li_buf = []
+            if self._in_li and t == "li":
+                self._finalize_li()
+
+            if t not in self.VOID_TAGS:
+                self._section_depth -= 1
+                if self._section_depth <= 0:
+                    if self._in_li:
+                        self._finalize_li()
+                    self._active_section = None
+                    self._section_depth = 0
 
     def handle_data(self, data: str) -> None:
         if self._in_th:
@@ -224,11 +297,11 @@ class ArchPackageParser(HTMLParser):
         elif self._in_td:
             self._td_buf.append(data)
 
-        if self._in_heading:
-            self._heading_buf.append(data)
-
-        if self._in_li:
-            self._li_buf.append(data)
+        if self._active_section is not None and self._in_li:
+            if self._in_a:
+                self._a_text.append(data)
+            else:
+                self._li_parts.append(data)
 
 
 def fetch_arch_package_html(pkg_name: str, repo_label: str) -> tuple[str, str]:
