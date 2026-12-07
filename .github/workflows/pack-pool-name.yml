@@ -1,4 +1,4 @@
-name: Pool Pack list
+name: Make Pack list
 
 on:
   workflow_dispatch:
