@@ -79,59 +79,68 @@ def normalize_href(href: str) -> str:
     return href
 
 
-def rewrite_packages_in_markdown(
+def linkify_dep_cell(cell_text: str, default_repo: str = "extra", default_arch: str = "x86_64") -> str:
+    val = (cell_text or "").strip()
+    if not val or val in ("-", "[FILL_DATA]"):
+        return val or "-"
+
+    # Jika sudah mengandung link Markdown, normalisasi URL-nya saja tanpa menambah link baru
+    if "](" in val:
+        return re.sub(
+            r"\[([^\]]+)\]\(https?://(?:www\.)?(?:archlinux\.org/packages|packers\.radova\.org)/([^/\s\)]+)/([^/\s\)]+)/([^/\s\)\]]+)/?\)",
+            lambda m: f"[{m.group(1)}]({build_packer_pkg_url(m.group(4), m.group(2), m.group(3))})",
+            val,
+        )
+
+    # Ubah nama paket di awal sel (opsional dengan operator versi seperti =1.0, >=2.0) menjadi link Markdown
+    m = re.match(r"^([a-z0-9@._+-]+)((?:(?:=|>=|<=|>|<)[^\s|\\]+)?)(.*)$", val, flags=re.IGNORECASE)
+    if not m:
+        return val
+
+    pkg_token, version_op, rest = m.groups()
+    url = build_packer_pkg_url(pkg_token, default_repo, default_arch)
+    return f"[{pkg_token}]({url}){version_op or ''}{rest or ''}"
+
+
+def rewrite_dependencies_table_in_markdown(
     markdown_text: str,
     default_repo: str = "extra",
     default_arch: str = "x86_64",
 ) -> str:
-    # 1. Rewrite URL archlinux.org/packages/<repo>/<arch>/<pkg> -> packers.radova.org/<repo>/<arch>/<pkg>
-    text = re.sub(
-        r"https?://(?:www\.)?archlinux\.org/packages/([^/\s\)\]]+)/([^/\s\)\]]+)/([^/\s\)\]]+)/?",
-        lambda m: build_packer_pkg_url(m.group(3), m.group(1), m.group(2)),
-        markdown_text,
-    )
+    lines = markdown_text.splitlines()
+    out: list[str] = []
+    in_dep_table = False
 
-    # 2. Rewrite link [pkg](https://packers.radova.org/...) agar konsisten tanpa trailing slash
-    text = re.sub(
-        r"\[([^\]]+)\]\(https?://packers\.radova\.org/([^/\s\)]+)/([^/\s\)]+)/([^/\s\)\]]+)/?\)",
-        lambda m: f"[{m.group(1)}]({build_packer_pkg_url(m.group(4), m.group(2), m.group(3))})",
-        text,
-    )
+    for line in lines:
+        stripped = line.strip()
+        if re.match(r"^\|\s*Dependencies\s*\|\s*Make Dependencies\s*\|", stripped, flags=re.IGNORECASE):
+            in_dep_table = True
+            out.append(line)
+            continue
 
-    # 3. Rewrite nama paket polos di dalam baris tabel Markdown (| ... |) yang belum berbentuk link
-    def _rewrite_table_line(line: str) -> str:
-        if not line.lstrip().startswith("|") or re.match(r"^\|\s*[-:\s|]+\|\s*$", line.strip()):
-            return line
-
-        parts = line.split("|")
-        for idx in range(1, len(parts) - 1):
-            cell = parts[idx]
-            if "](" in cell or "![" in cell:
+        if in_dep_table:
+            if not stripped.startswith("|"):
+                in_dep_table = False
+                out.append(line)
                 continue
 
-            def _link_pkg(match: re.Match[str]) -> str:
-                prefix_ws = match.group(1)
-                pkg_token = match.group(2)
-                suffix_rel = match.group(3) or ""
-                suffix_ws = match.group(4)
+            if re.match(r"^\|\s*[-:\s|]+\|\s*$", stripped):
+                out.append(line)
+                continue
 
-                if pkg_token in ("-", "[FILL_DATA]"):
-                    return match.group(0)
+            parts = line.split("|")
+            for idx in range(1, len(parts) - 1):
+                leading_ws = re.match(r"^\s*", parts[idx]).group(0)
+                trailing_ws = re.search(r"\s*$", parts[idx]).group(0)
+                inner = parts[idx].strip()
+                linked = linkify_dep_cell(inner, default_repo=default_repo, default_arch=default_arch)
+                parts[idx] = f"{leading_ws}{linked}{trailing_ws}"
+            out.append("|".join(parts))
+            continue
 
-                url = build_packer_pkg_url(pkg_token, default_repo, default_arch)
-                return f"{prefix_ws}[{pkg_token}]({url}){suffix_rel}{suffix_ws}"
+        out.append(line)
 
-            parts[idx] = re.sub(
-                r"^(\s*)([a-z0-9@._+-]+)((?:(?:=|>=|<=|>|<)[^\s|\\]+)?)\s*([a-z0-9@._+-]*\s*)$",
-                _link_pkg,
-                cell,
-                flags=re.IGNORECASE,
-            )
-
-        return "|".join(parts)
-
-    rewritten_lines = [_rewrite_table_line(ln) for ln in text.splitlines()]
-    result = "\n".join(rewritten_lines)
+    result = "\n".join(out)
     if markdown_text.endswith("\n"):
         result += "\n"
     return result
@@ -759,7 +768,7 @@ def update_readme_for_pkg(
     if has_newline_end:
         updated_content += "\n"
 
-    updated_content = rewrite_packages_in_markdown(
+    updated_content = rewrite_dependencies_table_in_markdown(
         updated_content,
         default_repo=fetched_repo,
         default_arch=architecture,
