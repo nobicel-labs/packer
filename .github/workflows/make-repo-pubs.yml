@@ -1,4 +1,4 @@
-name: Release Arch Packages
+name: Make Repo Relase
 
 on:
   workflow_dispatch:
