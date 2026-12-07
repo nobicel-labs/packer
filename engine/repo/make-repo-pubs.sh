@@ -24,6 +24,9 @@ gap_sec="${gap_sec:-${SLEEP_SEC:-1}}"
 list_fp="${list_fp:-${LIST_FILE:-}}"
 frc_bld="${frc_bld:-${FORCE_REBUILD:-0}}"
 
+bots_token="${bots_token:-${BOTS_TOKEN:-${TELEGRAM_BOT_TOKEN:-}}}"
+team_chats="${team_chats:-${TEAM_CHATS:-${TELEGRAM_CHAT_ID:-}}}"
+
 trim_val() {
   local raw_in="${1:-}"
   raw_in="${raw_in//$'\r'/}"
@@ -42,6 +45,8 @@ pre_tag="$(trim_val "$pre_tag")"
 gap_sec="$(trim_val "$gap_sec")"
 list_fp="$(trim_val "$list_fp")"
 frc_bld="$(trim_val "$frc_bld")"
+bots_token="$(trim_val "$bots_token")"
+team_chats="$(trim_val "$team_chats")"
 
 [[ "$line_idx" =~ ^[0-9]+$ ]] && [[ "$line_idx" -ge 1 ]] || line_idx="1"
 [[ "$max_cnt" =~ ^[0-9]+$ ]] || max_cnt="0"
@@ -68,15 +73,49 @@ arch_dir="$(resolve_arch_dir "$arch_id")"
 
 tmp_dir="${TMPDIR:-/tmp}/radova-release-work"
 mkdir -p "$tmp_dir"
+failed_log="${tmp_dir}/failed_packages.log"
+: > "$failed_log"
 trap 'rm -rf "$tmp_dir"' EXIT
 
+send_telegram() {
+  local msg_text="${1:-}"
+  if [[ -z "$bots_token" || -z "$team_chats" || -z "$msg_text" ]]; then
+    return 0
+  fi
+
+  local trimmed_msg
+  trimmed_msg="$(printf '%s' "$msg_text" | cut -c 1-4000)"
+
+  curl -fsS --max-time 15 \
+    -X POST "https://api.telegram.org/bot${bots_token}/sendMessage" \
+    --data-urlencode "chat_id=${team_chats}" \
+    --data-urlencode "text=${trimmed_msg}" \
+    --data-urlencode "disable_web_page_preview=true" >/dev/null 2>&1 || {
+    echo "Warning: failed to send Telegram notification." >&2
+  }
+}
+
+record_fail() {
+  local pkg_nm="$1"
+  local reason="$2"
+  local entry="- ${pkg_nm}: ${reason}"
+  printf '%s\n' "$entry" >> "$failed_log"
+  echo "Warning: ${entry}" >&2
+}
+
 if [[ -z "$gh_org" ]]; then
-  echo "Error: target organization (gh_org) is not set." >&2
+  err_msg="Error: target organization (gh_org) is not set."
+  echo "$err_msg" >&2
+  send_telegram "[make-repo-pubs] - | pack=${pack_id}
+${err_msg}"
   exit 1
 fi
 
 if [[ -z "$gh_tok" ]]; then
-  echo "Error: token (gh_tok) is not set." >&2
+  err_msg="Error: token (gh_tok) is not set."
+  echo "$err_msg" >&2
+  send_telegram "[make-repo-pubs] ${gh_org} | pack=${pack_id}
+${err_msg}"
   exit 1
 fi
 
@@ -255,7 +294,7 @@ push_rel() {
 
   local raw_mt
   if ! raw_mt="$(find_pkg "$pkg_nm" "$rep_lb" "$arch_dir")"; then
-    echo "Warning: could not resolve downloadable package archive for '$pkg_nm', skipping." >&2
+    record_fail "$pkg_nm" "could not resolve downloadable package archive"
     return 0
   fi
 
@@ -265,6 +304,7 @@ push_rel() {
   local ful_rp="${gh_org}/${tgt_rp}"
 
   if ! init_rep "$ful_rp" "$pkg_nm"; then
+    record_fail "$pkg_nm" "failed creating/accessing repository '${ful_rp}'"
     return 0
   fi
 
@@ -284,7 +324,7 @@ push_rel() {
   local arc_fp="${pkg_wd}/${f_name}"
   echo "Downloading '$pkg_nm' ($f_ver) from $d_url ..."
   if ! curl -fL --retry 3 --retry-delay 2 --max-time 120 -A "release-arch-pkg/1.0" -o "$arc_fp" "$d_url"; then
-    echo "Warning: failed to download archive for '$pkg_nm' from $d_url, skipping." >&2
+    record_fail "$pkg_nm" "failed downloading archive (${d_url})"
     rm -rf "$pkg_wd"
     return 0
   fi
@@ -306,13 +346,13 @@ EOF
 
   if gh release view "$tag_id" -R "$ful_rp" >/dev/null 2>&1; then
     if is_yes "$frc_bld"; then
-      echo "Warning: release '$tag_id' still exists on '$ful_rp' (insufficient token permission to delete/clobber existing release); skipping." >&2
+      record_fail "$pkg_nm" "release '${tag_id}' still exists on '${ful_rp}' (force rebuild purge failed)"
       rm -rf "$pkg_wd"
       return 0
     fi
     echo "Release '$tag_id' already exists on '$ful_rp', uploading missing assets without clobber..."
     gh release upload "$tag_id" "$arc_fp" "$sum_fp" -R "$ful_rp" --skip-existing 2>/dev/null || {
-      echo "Warning: could not upload/overwrite assets on existing release '$tag_id' (HTTP 403 / token permission); skipping '$ful_rp'." >&2
+      record_fail "$pkg_nm" "failed uploading assets to existing release '${tag_id}' on '${ful_rp}'"
       rm -rf "$pkg_wd"
       return 0
     }
@@ -322,7 +362,7 @@ EOF
       -R "$ful_rp" \
       --title "$rel_tt" \
       --notes "$rel_nt"; then
-      echo "Warning: failed to create release '$tag_id' on '$ful_rp', skipping." >&2
+      record_fail "$pkg_nm" "failed creating release '${tag_id}' on '${ful_rp}'"
       rm -rf "$pkg_wd"
       return 0
     fi
@@ -330,6 +370,34 @@ EOF
 
   rm -rf "$pkg_wd"
   echo "Successfully published release '$tag_id' to '$ful_rp'."
+}
+
+notify_failed_batch() {
+  local run_cnt="$1"
+  local source_label="$2"
+
+  if [[ ! -s "$failed_log" ]]; then
+    return 0
+  fi
+
+  local fail_count
+  fail_count="$(wc -l < "$failed_log" | xargs)"
+  local listed_fails
+  listed_fails="$(head -n 25 "$failed_log")"
+  local extra_line=""
+  if [[ "$fail_count" -gt 25 ]]; then
+    extra_line="...and $((fail_count - 25)) more"
+  fi
+
+  local msg
+  msg=$(cat <<EOF
+[make-repo-pubs] ${gh_org} | pack=${pack_id}
+Processed: ${run_cnt} | Failed: ${fail_count} (${source_label})
+${listed_fails}
+${extra_line}
+EOF
+)
+  send_telegram "$msg"
 }
 
 main() {
@@ -350,6 +418,7 @@ main() {
     one_pk="$(trim_val "$1")"
     local one_rp="${2:-$pack_id}"
     push_rel "$one_pk" "$one_rp"
+    notify_failed_batch "1" "$one_pk"
     return 0
   fi
 
@@ -358,7 +427,10 @@ main() {
   local lst_dir
   lst_dir="$(dirname "$lst_fp")"
   if [[ ! -d "$lst_dir" ]]; then
-    echo "Error: target pack directory '$lst_dir' does not exist." >&2
+    err_msg="Error: target pack directory '$lst_dir' does not exist."
+    echo "$err_msg" >&2
+    send_telegram "[make-repo-pubs] ${gh_org} | pack=${pack_id}
+${err_msg}"
     exit 1
   fi
 
@@ -366,7 +438,10 @@ main() {
   rep_lb="$(trim_val "$rep_lb")"
 
   if [[ ! -f "$lst_fp" ]]; then
-    echo "Error: pack list file not found: '$lst_fp'" >&2
+    err_msg="Error: pack list file not found: '$lst_fp'"
+    echo "$err_msg" >&2
+    send_telegram "[make-repo-pubs] ${gh_org} | pack=${pack_id}
+${err_msg}"
     exit 1
   fi
 
@@ -399,6 +474,7 @@ main() {
   done < "$lst_fp"
 
   echo "Completed release batch: processed $run_cnt packages from $lst_fp."
+  notify_failed_batch "$run_cnt" "$(basename "$lst_fp")"
 }
 
 main "$@"

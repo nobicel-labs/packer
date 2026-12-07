@@ -86,4 +86,6 @@ jobs:
           gap_sec: ${{ inputs.sleep_sec || '1' }}
           list_fp: ${{ inputs.list_file || '' }}
           frc_bld: ${{ inputs.force && '1' || '0' }}
+          bots_token: ${{ secrets.BOTS_TOKEN }}
+          team_chats: ${{ secrets.TEAM_CHATS }}
         run: bash engine/repo/make-repo-pubs.sh
