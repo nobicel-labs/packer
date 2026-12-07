@@ -7,17 +7,11 @@ on:
         description: "Organization"
         required: false
         default: ""
-        type: string
-      pack_name:
-        description: "Package Type"
-        required: true
-        default: "extra"
         type: choice
         options:
-          - "core"
-          - "extra"
-          - "cover"
-          - "distro"
+          - ""
+          - "radova-packs"
+          - "ravens-packs"
       arch:
         description: "Architecture"
         required: false
