@@ -1,4 +1,4 @@
-name: Auto Create Repo
+name: Make Repo Dirs
 
 on:
   workflow_dispatch:
