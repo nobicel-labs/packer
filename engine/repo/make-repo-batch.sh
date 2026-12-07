@@ -1,239 +1,293 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
-# Safe batch runner for Make Pool Repo with trial mode (no cool-down + auto-stop after max_runs)
+# Create and push GitHub Organization repositories from package names using template
 
 set -euo pipefail
 
-_batch_resolve_base_dir() {
-    local script_dir repo_root
+ws_root="${TMPDIR:-/tmp}/pool-repo-workspace"
+rep_base_dir="${rep_base_dir:-${ws_root}/repos}"
 
-    script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-    repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+template_dir="${template_dir:-}"
+template_url="${template_url:-https://github.com/rozard-labs/posture.git}"
+repos_branch="${repos_branch:-main}"
 
-    if [[ -n "$repo_root" && -d "${repo_root}/engine" ]]; then
-        printf '%s' "$repo_root"
-        return 0
+git_author_names="${git_author_names:-Al Muhdil Karim}"
+git_author_email="${git_author_email:-null@yuros.org}"
+git_cores_branch="${git_cores_branch:-main}"
+git_auto_pushing="${git_auto_pushing:-true}"
+
+github_orgs_names="${github_orgs_names:-${github_repo_owner:-}}"
+github_repo_token="${github_repo_token:-}"
+repo_name_prefixs="${repo_name_prefixs:-}"
+repo_private_stat="${repo_private_stat:-false}"
+fetch_arch_desc="${fetch_arch_desc:-false}"
+
+_repo_require_curl() {
+    if ! command -v curl >/dev/null 2>&1; then
+        echo "Error: curl is required." >&2
+        return 1
     fi
-
-    if [[ -d "${script_dir}/../.." && -d "${script_dir}/../../engine" ]]; then
-        (cd -- "${script_dir}/../.." && pwd)
-        return 0
-    fi
-
-    pwd
 }
 
-_batch_load_helpers() {
-    local base_dir="$1"
-    local f
-    local files=(
-        "${base_dir}/engine/make/make-repo-pool.sh"
-        "${base_dir}/engine/help/send-tele-sign.sh"
-        "${base_dir}/engine/help/wait-task-help.sh"
-    )
+_repo_clean_pkg_name() {
+    local name="$1"
+    printf '%s' "$name" | tr -d '\r' | xargs
+}
 
-    for f in "${files[@]}"; do
-        if [[ ! -f "$f" ]]; then
-            echo "Error: required helper script not found: $f" >&2
-            return 1
+_repo_sanitize_repo_name() {
+    local name="$1"
+    name="$(_repo_clean_pkg_name "$name")"
+
+    name="$(printf '%s' "$name" | sed -E 's/\++/ -plus- /g; s/[^A-Za-z0-9._-]+/-/g')"
+    name="$(printf '%s' "$name" | xargs | tr ' ' '-')"
+    name="$(printf '%s' "$name" | sed -E 's/-{2,}/-/g; s/^-+|-+$//g')"
+
+    printf '%s' "$name"
+}
+
+_repo_json_escape() {
+    local str="$1"
+    str="${str//\\/\\\\}"
+    str="${str//\"/\\\"}"
+    str="${str//$'\n'/\\n}"
+    str="${str//$'\r'/}"
+    printf '%s' "$str"
+}
+
+_repo_decode_html_entities() {
+    sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g'
+}
+
+_repo_fetch_arch_desc() {
+    local pkg_name="$1"
+    local repo_label="${2:-extra}"
+    local fallback_desc="${repo_label} package ${pkg_name}"
+
+    if [[ "$fetch_arch_desc" != "true" ]]; then
+        printf '%s' "$fallback_desc"
+        return 0
+    fi
+
+    _repo_require_curl
+
+    local repos_to_try=("$repo_label" "extra" "core")
+    local try_repo url html desc
+
+    for try_repo in "${repos_to_try[@]}"; do
+        [[ -z "$try_repo" ]] && continue
+        url="https://archlinux.org/packages/${try_repo}/x86_64/${pkg_name}/"
+
+        html="$(curl -fsSL --max-time 10 "$url" 2>/dev/null || true)"
+        [[ -z "$html" ]] && continue
+
+        desc="$(printf '%s' "$html" | tr '\n' ' ' | sed -n 's/.*<meta[^>]*name=["'\'']description["'\''][^>]*content=["'\'']\([^"'\'']*\)["'\''].*/\1/p' | _repo_decode_html_entities | xargs)"
+
+        if [[ -n "$desc" ]]; then
+            printf '%s' "$desc"
+            return 0
         fi
-        chmod +x "$f"
-        # shellcheck source=/dev/null
-        source "$f"
     done
+
+    printf '%s' "$fallback_desc"
 }
 
-repo_run_safe_batch() {
-    local base_dir repo_root pack_dir list_file pool_script
-    local start_ts now_ts line_no built last_line_processed stop_reason
-    local clean_pkg next_start_line next_run_no chained next_wait_min next_chain_state
-    local next_inputs_json outer_payload message
+_repo_prepare_template() {
+    local cache_dir="${ws_root}/template-cache"
 
-    base_dir="$(_batch_resolve_base_dir)"
-    _batch_load_helpers "$base_dir"
-
-    local org_name="${github_orgs_names:-${github_repo_owner:-}}"
-    local target_list="${target:-extra}"
-    local start_idx="${start_line:-1}"
-    local max_repos="${repo_count:-10}"
-    local step_delay="${delay_sec:-6}"
-    local max_sec="${max_runtime_sec:-420}"
-    local cool_down_min="${cool_down_minutes:-5}"
-    local trial_max_runs="${max_runs:-0}"
-    local run_seq="${current_run:-1}"
-    local chain_enabled="${auto_chain:-false}"
-    local pack_run_id="${pool_run_id:-}"
-    local gh_token="${GITHUB_TOKEN:-}"
-    local gh_repo="${GITHUB_REPOSITORY:-}"
-    local gh_ref="${GITHUB_REF_NAME:-main}"
-
-    if [[ -z "$org_name" ]]; then
-        echo "Error: github_orgs_names (org) or github_repo_owner is required." >&2
-        return 1
-    fi
-
-    repo_root="$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' "$base_dir")"
-    rm -rf "${repo_root}/.git/repos"
-    pack_dir="${repo_root}/.git/pack"
-
-    if [[ ! -f "${pack_dir}/core.txt" || ! -f "${pack_dir}/extra.txt" || ! -f "${pack_dir}/cover.txt" ]]; then
-        pool_script="${base_dir}/engine/pool/pool-pack-name.sh"
-        if [[ ! -f "$pool_script" ]]; then
-            echo "Error: pool script not found: $pool_script" >&2
+    if [[ -n "$template_dir" ]]; then
+        if [[ ! -d "$template_dir" ]]; then
+            echo "Error: template_dir not found: '$template_dir'" >&2
             return 1
         fi
-        chmod +x "$pool_script"
-        # shellcheck source=/dev/null
-        source "$pool_script"
-        pool_pack_getall "${pack_dir}/core.txt" "${pack_dir}/extra.txt" "${pack_dir}/cover.txt" "--sync"
+        printf '%s' "$template_dir"
+        return 0
     fi
 
-    list_file="${pack_dir}/${target_list}.txt"
-    if [[ ! -f "$list_file" ]]; then
-        echo "Error: list file not found: $list_file" >&2
+    if [[ -n "$template_url" ]]; then
+        mkdir -p "$cache_dir"
+        if [[ ! -d "${cache_dir}/src/.git" ]]; then
+            git clone --depth=1 --branch "$repos_branch" "$template_url" "${cache_dir}/src" >/dev/null
+        else
+            git -C "${cache_dir}/src" fetch --depth=1 origin "$repos_branch" >/dev/null
+            git -C "${cache_dir}/src" reset --hard "origin/${repos_branch}" >/dev/null
+        fi
+        printf '%s' "${cache_dir}/src"
+        return 0
+    fi
+
+    echo "Error: set template_dir (local path) or template_url (git url)." >&2
+    return 1
+}
+
+_repo_create_on_github_org_curl() {
+    local org_name="$1"
+    local repo_name="$2"
+    local description="$3"
+
+    _repo_require_curl
+
+    local attempt=1
+    local max_attempts=5
+    local escaped_name escaped_desc payload response_file header_file status_code retry_after
+
+    escaped_name="$(_repo_json_escape "$repo_name")"
+    escaped_desc="$(_repo_json_escape "$description")"
+    payload=$(printf '{"name":"%s","private":%s,"description":"%s"}' \
+        "$escaped_name" "$repo_private_stat" "$escaped_desc")
+
+    while (( attempt <= max_attempts )); do
+        response_file="$(mktemp)"
+        header_file="$(mktemp)"
+
+        status_code=$(curl -sS -D "$header_file" -o "$response_file" -w "%{http_code}" \
+            -X POST \
+            -H "Authorization: Bearer ${github_repo_token}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/orgs/${org_name}/repos" \
+            -d "$payload") || status_code="000"
+
+        case "$status_code" in
+            201)
+                rm -f "$response_file" "$header_file"
+                echo "Created GitHub org repo: ${org_name}/${repo_name}"
+                return 0
+                ;;
+            422)
+                rm -f "$response_file" "$header_file"
+                echo "GitHub org repo already exists (422): ${org_name}/${repo_name}"
+                return 0
+                ;;
+            429|403|500|502|503|504|000)
+                retry_after=$(awk -F': ' 'tolower($1)=="retry-after"{gsub(/\r/,"");print $2}' "$header_file" | tail -n1)
+                rm -f "$response_file" "$header_file"
+                local wait_sec="${retry_after:-$((attempt * 5))}"
+                echo "Rate/server limit ($status_code) for ${org_name}/${repo_name}; sleeping ${wait_sec}s (attempt ${attempt}/${max_attempts})" >&2
+                sleep "$wait_sec"
+                attempt=$((attempt + 1))
+                ;;
+            *)
+                echo "Failed creating ${org_name}/${repo_name} (HTTP ${status_code}):" >&2
+                cat "$response_file" >&2
+                rm -f "$response_file" "$header_file"
+                return 1
+                ;;
+        esac
+    done
+
+    echo "Exceeded max retries creating ${org_name}/${repo_name}" >&2
+    return 1
+}
+
+_repo_push_to_github_org() {
+    local org_name="$1"
+    local local_repo_dir="$2"
+    local repo_name="$3"
+    local remote_url
+
+    remote_url="https://x-access-token:${github_repo_token}@github.com/${org_name}/${repo_name}.git"
+
+    if git -C "$local_repo_dir" remote get-url origin >/dev/null 2>&1; then
+        git -C "$local_repo_dir" remote set-url origin "$remote_url"
+    else
+        git -C "$local_repo_dir" remote add origin "$remote_url"
+    fi
+
+    if [[ "$git_auto_pushing" == "true" ]]; then
+        git -C "$local_repo_dir" push -u origin "$git_cores_branch" --quiet
+        echo "Pushed initial template -> ${org_name}/${repo_name}"
+    fi
+}
+
+repo_make_one() {
+    local raw_pkg="$1"
+    local repo_label="${2:-extra}"
+    local dest_dir="${3:-}"
+
+    local target_org="${github_orgs_names:-${github_repo_owner:-}}"
+    if [[ -z "$target_org" ]]; then
+        echo "Error: target GitHub organization is empty." >&2
         return 1
     fi
 
-    start_ts="$(date +%s)"
-    line_no=0
-    built=0
-    last_line_processed=$((start_idx - 1))
-    stop_reason="completed"
-
-    while IFS= read -r pkg || [[ -n "$pkg" ]]; do
-        clean_pkg="$(_repo_clean_pkg_name "$pkg")"
-        [[ -z "$clean_pkg" || "$clean_pkg" == \#* ]] && continue
-
-        line_no=$((line_no + 1))
-        if (( line_no < start_idx )); then
-            continue
-        fi
-
-        if (( max_repos > 0 && built >= max_repos )); then
-            stop_reason="repo_count_reached"
-            break
-        fi
-
-        now_ts="$(date +%s)"
-        if (( max_sec > 0 && (now_ts - start_ts) >= max_sec )); then
-            stop_reason="max_runtime_reached"
-            break
-        fi
-
-        if ! repo_make_one "$clean_pkg" "$target_list"; then
-            stop_reason="api_or_git_error"
-            echo "Breaking run cleanly on line ${line_no} (${clean_pkg})" >&2
-            break
-        fi
-
-        built=$((built + 1))
-        last_line_processed="$line_no"
-
-        if (( step_delay > 0 )); then
-            sleep "$step_delay"
-        fi
-    done < "$list_file"
-
-    next_start_line=$((last_line_processed + 1))
-    next_run_no=$((run_seq + 1))
-    chained="false"
-
-    if [[ "$chain_enabled" == "true" && "$built" -gt 0 && ( "$stop_reason" == "repo_count_reached" || "$stop_reason" == "max_runtime_reached" ) ]]; then
-        if (( trial_max_runs > 0 && run_seq >= trial_max_runs )); then
-            stop_reason="trial_finished_stopped"
-            chain_enabled="false"
-            echo "Trial finished (${run_seq}/${trial_max_runs}). Runs turned off (auto_chain=false)."
-        else
-            if [[ -z "$gh_token" || -z "$gh_repo" ]]; then
-                echo "Error: GITHUB_TOKEN and GITHUB_REPOSITORY are required for auto_chain." >&2
-                return 1
-            fi
-
-            if (( trial_max_runs > 0 )); then
-                next_wait_min="0"
-                if (( next_run_no >= trial_max_runs )); then
-                    next_chain_state="false"
-                else
-                    next_chain_state="true"
-                fi
-            else
-                next_wait_min="$cool_down_min"
-                next_chain_state="true"
-            fi
-
-            next_inputs_json=$(jq -cn \
-                --arg org "$org_name" \
-                --arg repo_count "$max_repos" \
-                --arg target "$target_list" \
-                --arg start_line "$next_start_line" \
-                --arg delay_sec "$step_delay" \
-                --arg max_runtime_sec "$max_sec" \
-                --arg cool_down_minutes "$cool_down_min" \
-                --arg max_runs "$trial_max_runs" \
-                --arg current_run "$next_run_no" \
-                --arg auto_chain "$next_chain_state" \
-                --arg fetch_arch_desc "${fetch_arch_desc:-false}" \
-                --arg pool_run_id "$pack_run_id" \
-                '{
-                    org: $org,
-                    repo_count: $repo_count,
-                    target: $target,
-                    start_line: $start_line,
-                    delay_sec: $delay_sec,
-                    max_runtime_sec: $max_runtime_sec,
-                    cool_down_minutes: $cool_down_min,
-                    max_runs: $max_runs,
-                    current_run: $current_run,
-                    auto_chain: $auto_chain,
-                    fetch_arch_desc: $fetch_arch_desc,
-                    pool_run_id: $pool_run_id
-                }')
-
-            outer_payload=$(jq -cn \
-                --arg ref "$gh_ref" \
-                --arg workflow_file "make-repo.yml" \
-                --arg wait_minutes "$next_wait_min" \
-                --arg inputs_json "$next_inputs_json" \
-                --arg queue_group "make-repo-${org_name}" \
-                '{
-                    ref: $ref,
-                    inputs: {
-                        workflow_file: $workflow_file,
-                        wait_minutes: $wait_minutes,
-                        ref: $ref,
-                        inputs_json: $inputs_json,
-                        queue_group: $queue_group
-                    }
-                }')
-
-            curl -fsSL -X POST \
-                -H "Authorization: Bearer ${gh_token}" \
-                -H "Accept: application/vnd.github+json" \
-                "https://api.github.com/repos/${gh_repo}/actions/workflows/wat-task.yml/dispatches" \
-                -d "$outer_payload" >/dev/null
-            chained="true"
-        fi
+    if [[ -z "${github_repo_token:-}" ]]; then
+        echo "Error: github_repo_token (ORGZ_TOKEN) is required to create organization repositories." >&2
+        return 1
     fi
 
-    message=$(printf "ORG REPOS BATCH DONE\n\nOrg: %s\nTarget: %s\nRun: %s/%s\nStart Line: %s\nBuilt: %s\nStop Reason: %s\nNext Start Line: %s\nAuto-Chain State: %s\nAuto-Chained: %s\n" \
-        "$org_name" \
-        "$target_list" \
-        "$run_seq" \
-        "$trial_max_runs" \
-        "$start_idx" \
-        "$built" \
-        "$stop_reason" \
-        "$next_start_line" \
-        "$chain_enabled" \
-        "$chained")
+    raw_pkg="$(_repo_clean_pkg_name "$raw_pkg")"
+    if [[ -z "$raw_pkg" ]]; then
+        echo "Error: package name is required." >&2
+        return 1
+    fi
 
-    if command -v send_tele >/dev/null 2>&1; then
-        send_tele "$message"
+    local sanitized_repo_name
+    sanitized_repo_name="$(_repo_sanitize_repo_name "$raw_pkg")"
+
+    if [[ -z "$dest_dir" ]]; then
+        dest_dir="${rep_base_dir}/${repo_label}/${sanitized_repo_name}"
+    fi
+
+    local template_src
+    template_src="$(_repo_prepare_template)"
+
+    rm -rf "$dest_dir"
+    mkdir -p "$(dirname "$dest_dir")"
+
+    if [[ -d "${template_src}/.git" ]]; then
+        git clone --quiet --no-hardlinks "$template_src" "$dest_dir"
+        rm -rf "${dest_dir}/.git"
     else
-        printf '%s\n' "$message"
+        cp -a "$template_src" "$dest_dir"
+        rm -rf "${dest_dir}/.git"
     fi
+
+    while IFS= read -r -d '' file; do
+        if grep -qE '__PKG_NAME__|__REPO_NAME__|__SANITIZED_PKG_NAME__' "$file" 2>/dev/null; then
+            sed -i \
+                -e "s|__PKG_NAME__|${raw_pkg}|g" \
+                -e "s|__SANITIZED_PKG_NAME__|${sanitized_repo_name}|g" \
+                -e "s|__REPO_NAME__|${repo_label}|g" \
+                "$file"
+        fi
+    done < <(find "$dest_dir" -type f -not -path '*/.git/*' -print0)
+
+    git -C "$dest_dir" init -q -b "$git_cores_branch" 2>/dev/null || {
+        git -C "$dest_dir" init -q
+        git -C "$dest_dir" checkout -q -b "$git_cores_branch"
+    }
+    git -C "$dest_dir" config user.name "$git_author_names"
+    git -C "$dest_dir" config user.email "$git_author_email"
+    git -C "$dest_dir" add -A
+    git -C "$dest_dir" commit -q -m "chore: init ${raw_pkg} (${repo_label})"
+
+    local org_repo_name="${repo_name_prefixs}${sanitized_repo_name}"
+    local repo_desc
+    repo_desc="$(_repo_fetch_arch_desc "$raw_pkg" "$repo_label")"
+
+    if _repo_create_on_github_org_curl "$target_org" "$org_repo_name" "$repo_desc" \
+        && _repo_push_to_github_org "$target_org" "$dest_dir" "$org_repo_name"; then
+        rm -rf "$dest_dir"
+    else
+        rm -rf "$dest_dir"
+        return 1
+    fi
+
+    echo "Done: pkg='${raw_pkg}' -> org repo '${target_org}/${org_repo_name}' (${repo_label})"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-    repo_run_safe_batch
+    pkg_arg="${1:-}"
+    label_arg="${2:-extra}"
+    dir_arg="${3:-}"
+
+    if [[ -z "$pkg_arg" ]]; then
+        echo "Usage: $0 <package_name> [repo_label] [dest_dir]" >&2
+        exit 1
+    fi
+
+    repo_make_one "$pkg_arg" "$label_arg" "$dir_arg"
 fi
+```[cite: 4, 7]
+
+Simpan langsung ke `engine/make/make-repo-pool.sh`, lalu jalankan `bash -n engine/make/make-repo-pool.sh` secara lokal sebelum di-*push* untuk memastikan sintaks Bash valid tanpa error.
