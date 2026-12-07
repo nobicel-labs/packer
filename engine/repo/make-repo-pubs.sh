@@ -76,7 +76,6 @@ pac_root="${tmp_dir}/pacman"
 pac_db="${pac_root}/db"
 pac_cache="${pac_root}/cache"
 pac_conf="${pac_root}/pacman.conf"
-pac_mirrorlist="${pac_root}/mirrorlist"
 
 mkdir -p "$pac_db" "$pac_cache"
 
@@ -260,121 +259,61 @@ find_lst() {
 }
 
 init_pacman_env() {
-  local pref_r="$1"
-  local tgt_ar="$2"
-
-  cat > "$pac_mirrorlist" <<EOF
-Server = https://geo.mirror.pkgbuild.com/\$repo/os/\$arch
-Server = https://arch.mirror.constant.com/\$repo/os/\$arch
-Server = https://mirror.rackspace.com/archlinux/\$repo/os/\$arch
-Server = https://mirrors.kernel.org/archlinux/\$repo/os/\$arch
-Server = https://archlinux.mirror.wearetriple.com/\$repo/os/\$arch
-Server = https://mirror.pseudoform.org/\$repo/os/\$arch
-Server = https://mirror.f4st.host/archlinux/\$repo/os/\$arch
-EOF
-
-  local repo_sections=""
-  local seen_repos=""
-  for r_item in "$pref_r" core extra multilib; do
-    r_item="$(trim_val "$r_item")"
-    [[ -z "$r_item" ]] && continue
-    case " ${seen_repos} " in
-      *" ${r_item} "*) continue ;;
-    esac
-    seen_repos="${seen_repos} ${r_item}"
-    repo_sections="${repo_sections}
-[${r_item}]
-Include = ${pac_mirrorlist}
-"
-  done
-
-  cat > "$pac_conf" <<EOF
+  local sys_conf="/etc/pacman.conf"
+  if [[ -f "$sys_conf" ]]; then
+    cp -f "$sys_conf" "$pac_conf"
+  else
+    cat > "$pac_conf" <<EOF
 [options]
-Architecture = ${tgt_ar}
-SigLevel = Never
-LocalFileSigLevel = Never
-${repo_sections}
-EOF
+HoldPkg     = pacman glibc
+Architecture = auto
+Color
+CheckSpace
+ParallelDownloads = 5
+SigLevel    = Required DatabaseOptional
+LocalFileSigLevel = Optional
 
-  echo "Syncing temporary pacman database at '$pac_db' (arch=${tgt_ar})..."
-  if ! pacman --config "$pac_conf" --dbpath "$pac_db" --cachedir "$pac_cache" -Sy --noconfirm >/dev/null 2>&1; then
-    echo "Warning: initial pacman -Sy returned non-zero; retrying with -Syy..." >&2
-    pacman --config "$pac_conf" --dbpath "$pac_db" --cachedir "$pac_cache" -Syy --noconfirm
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+[extra]
+Include = /etc/pacman.d/mirrorlist
+
+[multilib]
+Include = /etc/pacman.d/mirrorlist
+EOF
   fi
+
+  echo "Syncing pacman databases using default config..."
+  pacman --config "$pac_conf" --dbpath "$pac_db" --cachedir "$pac_cache" -Sy --noconfirm >/dev/null
 }
 
 pac_cmd() {
   pacman --config "$pac_conf" --dbpath "$pac_db" --cachedir "$pac_cache" "$@"
 }
 
-extract_ver_from_archive() {
-  local pkg_nm="$1"
-  local fn_base="$2"
-  local stripped
-  stripped="$(printf '%s' "$fn_base" | sed -E "s/^${pkg_nm}-//; s/-(x86_64|any|aarch64|i686)\.pkg\.tar\.(zst|xz|gz|bz2|lz4)$//")"
-  printf '%s' "$stripped"
-}
-
 find_pkg_via_pacman() {
   local pkg_nm="$1"
-  local rep_lb="$2"
-
-  local repo_order=()
-  for r_item in "$rep_lb" core extra multilib; do
-    r_item="$(trim_val "$r_item")"
-    [[ -z "$r_item" ]] && continue
-    local exists=0
-    for ex in "${repo_order[@]:-}"; do
-      [[ "$ex" == "$r_item" ]] && exists=1 && break
-    done
-    [[ "$exists" -eq 0 ]] && repo_order+=("$r_item")
-  done
-
-  local matched_repo=""
-  local matched_ver=""
-  local info_out=""
-
-  for r_item in "${repo_order[@]}"; do
-    if info_out="$(pac_cmd -Si "${r_item}/${pkg_nm}" 2>/dev/null)"; then
-      matched_repo="$r_item"
-      matched_ver="$(printf '%s\n' "$info_out" | awk -F':' '/^Version[[:space:]]*:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')"
-      break
-    fi
-  done
-
-  if [[ -z "$matched_repo" ]]; then
-    if info_out="$(pac_cmd -Si "$pkg_nm" 2>/dev/null)"; then
-      matched_repo="$(printf '%s\n' "$info_out" | awk -F':' '/^Repository[[:space:]]*:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')"
-      matched_ver="$(printf '%s\n' "$info_out" | awk -F':' '/^Version[[:space:]]*:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')"
-    fi
-  fi
-
-  if [[ -z "$matched_repo" ]]; then
-    return 1
-  fi
-
-  local dl_target="${matched_repo}/${pkg_nm}"
-  local before_files after_files arc_path
 
   rm -f "${pac_cache}/${pkg_nm}-"*.pkg.tar.* 2>/dev/null || true
 
-  if ! pac_cmd -Sw --noconfirm "$dl_target" >/dev/null 2>&1; then
+  if ! pac_cmd -Sw --noconfirm "$pkg_nm" >/dev/null 2>&1; then
     return 1
   fi
 
+  local arc_path
   arc_path="$(ls -t "${pac_cache}/${pkg_nm}-"*.pkg.tar.* 2>/dev/null | grep -v '\.sig$' | head -n 1 || true)"
   if [[ -z "$arc_path" || ! -f "$arc_path" ]]; then
     return 1
   fi
 
-  local f_name f_ver d_url
+  local f_name f_ver r_repo
   f_name="$(basename "$arc_path")"
-  f_ver="$(extract_ver_from_archive "$pkg_nm" "$f_name")"
-  [[ -z "$f_ver" ]] && f_ver="$matched_ver"
-  d_url="pacman://${matched_repo}/${arch_dir}/${f_name}"
+  f_ver="$(printf '%s' "$f_name" | sed -E "s/^${pkg_nm}-//; s/-(x86_64|any|aarch64|i686)\.pkg\.tar\.(zst|xz|gz|bz2|lz4)$//")"
+  r_repo="$(pac_cmd -Si "$pkg_nm" 2>/dev/null | awk -F':' '/^Repository[[:space:]]*:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')"
+  [[ -z "$r_repo" ]] && r_repo="arch"
 
-  printf '%s|%s|%s|%s|%s\n' "$matched_repo" "$f_ver" "$f_name" "$d_url" "$arc_path"
-  return 0
+  printf '%s|%s|%s|%s\n' "$r_repo" "$f_ver" "$f_name" "$arc_path"
 }
 
 init_rep() {
@@ -412,18 +351,16 @@ purge_release_and_tag() {
 
 push_rel() {
   local raw_pkg_nm="$1"
-  local rep_lb="$2"
-
   local pkg_nm
   pkg_nm="$(trim_val "$raw_pkg_nm")"
 
   local raw_mt
-  if ! raw_mt="$(find_pkg_via_pacman "$pkg_nm" "$rep_lb")"; then
-    record_error "$pkg_nm" "pacman could not resolve or download package archive"
+  if ! raw_mt="$(find_pkg_via_pacman "$pkg_nm")"; then
+    record_error "$pkg_nm" "pacman could not download package archive"
     return 0
   fi
 
-  IFS='|' read -r r_repo f_ver f_name d_url cached_arc <<< "$raw_mt"
+  IFS='|' read -r r_repo f_ver f_name cached_arc <<< "$raw_mt"
   local tgt_rp
   tgt_rp="$(make_rep "$pkg_nm")"
   local ful_rp="${gh_org}/${tgt_rp}"
@@ -447,7 +384,6 @@ push_rel() {
   fi
 
   local arc_fp="${pkg_wd}/${f_name}"
-  echo "Using pacman cached archive for '$pkg_nm' ($f_ver): $cached_arc"
   if ! cp -f "$cached_arc" "$arc_fp"; then
     record_error "$pkg_nm" "failed copying cached archive (${cached_arc})"
     rm -rf "$pkg_wd"
@@ -511,9 +447,8 @@ main() {
   if [[ "$#" -ge 1 && -n "${1:-}" ]]; then
     local one_pk
     one_pk="$(trim_val "$1")"
-    local one_rp="${2:-$pack_id}"
-    init_pacman_env "$one_rp" "$arch_dir"
-    push_rel "$one_pk" "$one_rp"
+    init_pacman_env
+    push_rel "$one_pk"
     notify_release_batch "Upload Release"
     return 0
   fi
@@ -530,9 +465,6 @@ main() {
     exit 1
   fi
 
-  local rep_lb="${rep_lbl:-$(basename "$lst_fp" .txt)}"
-  rep_lb="$(trim_val "$rep_lb")"
-
   if [[ ! -f "$lst_fp" ]]; then
     err_msg="Error: pack list file not found: '$lst_fp'"
     echo "$err_msg" >&2
@@ -541,7 +473,7 @@ main() {
     exit 1
   fi
 
-  init_pacman_env "$rep_lb" "$arch_dir"
+  init_pacman_env
 
   local row_no=0
   local run_cnt=0
@@ -563,7 +495,7 @@ main() {
       break
     fi
 
-    push_rel "$pkg_nm" "$rep_lb"
+    push_rel "$pkg_nm"
     run_cnt=$((run_cnt + 1))
 
     if [[ "$gap_sec" != "0" && "$gap_sec" != "0.0" ]]; then
