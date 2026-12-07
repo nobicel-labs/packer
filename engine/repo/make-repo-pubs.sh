@@ -55,9 +55,8 @@ is_yes() {
 
 trim_val() {
   local raw_in="$1"
-  raw_in="${raw_in//$''/}"
-  raw_in="${raw_in//$'
-'/}"
+  raw_in="${raw_in//$'\r'/}"
+  raw_in="${raw_in//$'\n'/}"
   echo "$raw_in" | xargs
 }
 
@@ -149,7 +148,7 @@ find_pkg() {
       local dir_ul="${m_url}/${rep_id}/os/${tgt_ar}/"
       local hit_fn
       hit_fn="$(curl -fsSL --max-time 15 "$dir_ul" 2>/dev/null \
-        | grep -oE "${pkg_nm}-[^\"\'<>[:space:]]+\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
+        | grep -oE "${pkg_nm}-[^\"'<>[:space:]]+\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
         | sort -V \
         | tail -n 1 || true)"
       if [[ -n "$hit_fn" ]]; then
@@ -179,6 +178,16 @@ init_rep() {
     --description "Arch Linux package ${pkg_nm}" >/dev/null
 }
 
+purge_release_and_tag() {
+  local ful_rp="$1"
+  local tag_id="$2"
+
+  echo "Force rebuild enabled: purging release and tag '$tag_id' on '$ful_rp'..."
+  gh release delete "$tag_id" -R "$ful_rp" --yes --cleanup-tag 2>/dev/null || true
+  gh api -X DELETE "repos/${ful_rp}/releases/tags/${tag_id}" >/dev/null 2>&1 || true
+  gh api -X DELETE "repos/${ful_rp}/git/refs/tags/${tag_id}" >/dev/null 2>&1 || true
+}
+
 push_rel() {
   local pkg_nm="$1"
   local rep_lb="$2"
@@ -197,16 +206,12 @@ push_rel() {
   init_rep "$ful_rp" "$pkg_nm" "$r_repo"
 
   local tag_id="${pre_tag}${f_ver}"
+  rm -rf "${tmp_dir}/${tgt_rp}"
   if is_yes "$frc_bld"; then
-    rm -rf "${tmp_dir}/${tgt_rp}"
-    if gh release view "$tag_id" -R "$ful_rp" >/dev/null 2>&1; then
-      echo "Force rebuild enabled: deleting existing release '$tag_id' on '$ful_rp'..."
-      gh release delete "$tag_id" -R "$ful_rp" --yes --cleanup-tag || gh release delete "$tag_id" -R "$ful_rp" --yes
-    fi
+    purge_release_and_tag "$ful_rp" "$tag_id"
   fi
 
   local pkg_wd="${tmp_dir}/${tgt_rp}"
-  rm -rf "$pkg_wd"
   mkdir -p "$pkg_wd"
 
   local arc_fp="${pkg_wd}/${f_name}"

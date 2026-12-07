@@ -1,82 +1,72 @@
-name: Download and Release Arch Packages
+name: Release Arch Packages
 
 on:
   workflow_dispatch:
     inputs:
-      gh_org:
-        description: "Target GitHub Organization"
-        required: false
-        type: string
       pack_name:
-        description: "Staged Pack Name (staged/arch/*.txt)"
-        required: true
+        description: "Nama pack list (tanpa .txt), misal: extra"
+        required: false
         default: "extra"
-        type: choice
-        options:
-          - "extra"
-          - "core"
-          - "multilib"
-          - "cover"
+        type: string
       arch:
-        description: "Target Architecture"
+        description: "Arsitektur paket"
         required: false
         default: "x86_64"
         type: string
       start_line:
-        description: "Starting From Line (1-based)"
+        description: "Baris mulai pembacaan list"
         required: false
         default: "1"
         type: string
       max_repos:
-        description: "Total Packages to Process (0 = all)"
+        description: "Batas maksimal repo diproses (0 = semua)"
         required: false
-        default: "10"
+        default: "0"
         type: string
       repo_prefix:
-        description: "Target Repository Name Prefix"
+        description: "Prefix nama repository target"
         required: false
         default: ""
         type: string
       release_tag_prefix:
-        description: "Release Tag Prefix (e.g. v or empty)"
+        description: "Prefix tag release"
         required: false
         default: ""
         type: string
       sleep_sec:
-        description: "Delay Seconds Between Packages"
+        description: "Jeda antar paket (detik)"
         required: false
         default: "1"
         type: string
-
-permissions:
-  contents: write
+      list_file:
+        description: "Path kustom file list (opsional)"
+        required: false
+        default: ""
+        type: string
+      force:
+        description: "Force rebuild: hapus release & tag lama lalu buat ulang"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
-  download-and-release:
+  release:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq curl jq gh zstd libarchive-tools
-
-      - name: Download Arch packages and publish GitHub Releases
+      - name: Run release script
         env:
-          GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
-          GH_TOKEN: ${{ secrets.ORGZ_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.ORGZ_TOKEN }}
-          PACK_NAME: ${{ inputs.pack_name || 'extra' }}
-          ARCH: ${{ inputs.arch || 'x86_64' }}
-          START_LINE: ${{ inputs.start_line || '1' }}
-          MAX_REPOS: ${{ inputs.max_repos || '10' }}
-          REPO_PREFIX: ${{ inputs.repo_prefix || '' }}
-          RELEASE_TAG_PREFIX: ${{ inputs.release_tag_prefix || '' }}
-          SLEEP_SEC: ${{ inputs.sleep_sec || '1' }}
-        run: |
-          set -euo pipefail
-          chmod +x engine/repo/make-repo-pubs.sh
-          ./engine/repo/make-repo-pubs.sh
+          gh_org: ${{ vars.GH_ORG || github.repository_owner }}
+          gh_tok: ${{ secrets.GH_TOKEN || github.token }}
+          pack_id: ${{ inputs.pack_name || 'extra' }}
+          arch_id: ${{ inputs.arch || 'x86_64' }}
+          line_idx: ${{ inputs.start_line || '1' }}
+          max_cnt: ${{ inputs.max_repos || '0' }}
+          pre_rep: ${{ inputs.repo_prefix || '' }}
+          pre_tag: ${{ inputs.release_tag_prefix || '' }}
+          gap_sec: ${{ inputs.sleep_sec || '1' }}
+          list_fp: ${{ inputs.list_file || '' }}
+          frc_bld: ${{ inputs.force }}
+        run: bash engine/repo/release-arch-pkg.sh
