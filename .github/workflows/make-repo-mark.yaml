@@ -62,6 +62,9 @@ jobs:
           MAX_REPOS: ${{ inputs.max_repos || '20' }}
           README_FILE: ${{ inputs.readme_path || 'README.md' }}
           COMMIT_CHANGES: ${{ inputs.commit_changes || 'false' }}
+          PYTHONUNBUFFERED: "1"
+          BOTS_TOKEN: ${{ secrets.BOTS_TOKEN }}
+          TEAM_CHATS: ${{ secrets.TEAM_CHATS }}
         run: |
           set -euo pipefail
-          python3 engine/repo/make-repo-mark.py
+          python3 -u engine/repo/make-repo-mark.py

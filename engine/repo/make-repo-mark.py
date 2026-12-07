@@ -20,6 +20,11 @@ from pathlib import Path
 BASE_PACKER_URL = "https://packers.radova.org"
 
 
+def log(msg: str, *, err: bool = False) -> None:
+    stream = sys.stderr if err else sys.stdout
+    print(msg, file=stream, flush=True)
+
+
 def clean_pkg_name(name: str) -> str:
     return " ".join(name.replace("\r", "").strip().split())
 
@@ -84,7 +89,6 @@ def linkify_dep_cell(cell_text: str, default_repo: str = "extra", default_arch: 
     if not val or val in ("-", "[FILL_DATA]"):
         return val or "-"
 
-    # Jika sudah mengandung link Markdown, normalisasi URL-nya saja tanpa menambah link baru
     if "](" in val:
         return re.sub(
             r"\[([^\]]+)\]\(https?://(?:www\.)?(?:archlinux\.org/packages|packers\.radova\.org)/([^/\s\)]+)/([^/\s\)]+)/([^/\s\)\]]+)/?\)",
@@ -92,7 +96,6 @@ def linkify_dep_cell(cell_text: str, default_repo: str = "extra", default_arch: 
             val,
         )
 
-    # Ubah nama paket di awal sel (opsional dengan operator versi seperti =1.0, >=2.0) menjadi link Markdown
     m = re.match(r"^([a-z0-9@._+-]+)((?:(?:=|>=|<=|>|<)[^\s|\\]+)?)(.*)$", val, flags=re.IGNORECASE)
     if not m:
         return val
@@ -144,6 +147,53 @@ def rewrite_dependencies_table_in_markdown(
     if markdown_text.endswith("\n"):
         result += "\n"
     return result
+
+
+def send_telegram_notify(message: str) -> None:
+    token = (
+        os.environ.get("BOTS_TOKEN", "").strip()
+        or os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    )
+    chat_id = (
+        os.environ.get("TEAM_CHATS", "").strip()
+        or os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    )
+    if not token or not chat_id or not message.strip():
+        return
+
+    api_url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = urllib.parse.urlencode({
+        "chat_id": chat_id,
+        "text": message[:4000],
+        "disable_web_page_preview": "true",
+    }).encode("utf-8")
+
+    req = urllib.request.Request(
+        api_url,
+        data=payload,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            resp.read()
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
+        log(f"Warning: failed sending Telegram notification: {exc}", err=True)
+
+
+def record_failure(
+    failed_items: list[str],
+    pkg_name: str,
+    reason: str,
+    notify_on_fail: bool = False,
+    org_label: str = "",
+) -> None:
+    entry = f"- {pkg_name}: {reason}"
+    failed_items.append(entry)
+    log(f"Failed '{pkg_name}': {reason}", err=True)
+    if notify_on_fail:
+        prefix = f"[{org_label}] " if org_label else ""
+        send_telegram_notify(f"{prefix}[make-repo-mark] FAILED\n{entry}")
 
 
 def run_git(args: list[str], cwd: Path | None = None, check: bool = False) -> subprocess.CompletedProcess[str]:
@@ -202,12 +252,12 @@ def has_make_json_local_or_remote(
     org_repo_name: str,
 ) -> bool:
     if repo_dir is not None and (repo_dir / "configs" / "make.json").is_file():
-        print(f"Skipping '{pkg_name}': found '{repo_dir / 'configs' / 'make.json'}'.")
+        log(f"Skipping '{pkg_name}': found '{repo_dir / 'configs' / 'make.json'}'.")
         return True
 
     fallback_local = repo_root / org_repo_name / "configs" / "make.json"
     if fallback_local.is_file():
-        print(f"Skipping '{pkg_name}': found '{fallback_local}'.")
+        log(f"Skipping '{pkg_name}': found '{fallback_local}'.")
         return True
 
     if target_org and github_token:
@@ -225,7 +275,7 @@ def has_make_json_local_or_remote(
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 if resp.status == 200:
-                    print(f"Skipping '{pkg_name}': found 'configs/make.json' in {target_org}/{org_repo_name}.")
+                    log(f"Skipping '{pkg_name}': found 'configs/make.json' in {target_org}/{org_repo_name}.")
                     return True
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
             pass
@@ -241,15 +291,15 @@ def ensure_org_pkg_repo(
     repo_prefix: str,
     rep_base_dir: Path,
     repo_root: Path,
-) -> tuple[Path | None, str]:
+) -> tuple[Path | None, str, str]:
     org_repo_name = build_org_repo_name(pkg_name, repo_prefix)
     local_dir = (rep_base_dir / repo_label / org_repo_name).resolve()
 
     if (local_dir / ".git").is_dir():
-        return local_dir, org_repo_name
+        return local_dir, org_repo_name, ""
 
     if not target_org:
-        return None, org_repo_name
+        return None, org_repo_name, "target organization is not set"
 
     clone_url = (
         f"https://x-access-token:{github_token}@github.com/{target_org}/{org_repo_name}.git"
@@ -260,10 +310,133 @@ def ensure_org_pkg_repo(
     local_dir.parent.mkdir(parents=True, exist_ok=True)
     res = run_git(["clone", "--depth", "1", clone_url, str(local_dir)], cwd=repo_root)
     if res.returncode == 0 and (local_dir / ".git").is_dir():
-        return local_dir, org_repo_name
+        return local_dir, org_repo_name, ""
 
-    print(f"Warning: failed cloning '{target_org}/{org_repo_name}' for '{pkg_name}'.", file=sys.stderr)
-    return None, org_repo_name
+    err_detail = (res.stderr or res.stdout or "").strip().splitlines()
+    reason = err_detail[-1] if err_detail else f"git clone failed (exit {res.returncode})"
+    log(f"Warning: failed cloning '{target_org}/{org_repo_name}' for '{pkg_name}': {reason}", err=True)
+    return None, org_repo_name, reason
+
+
+def search_upstream_image_urls(upstream_url: str, pkg_name: str = "") -> list[str]:
+    urls: list[str] = []
+    raw_url = (upstream_url or "").strip()
+    if not raw_url or raw_url == "-":
+        return urls
+
+    if not raw_url.startswith(("http://", "https://")):
+        raw_url = f"https://{raw_url}"
+
+    parsed = urllib.parse.urlparse(raw_url)
+    host = parsed.netloc.lower().removeprefix("www.")
+    path_parts = [p for p in parsed.path.split("/") if p]
+
+    if host in ("github.com", "raw.githubusercontent.com") and path_parts:
+        owner = path_parts[0]
+        gh_avatar = f"https://github.com/{urllib.parse.quote(owner)}.png?size=512"
+        urls.append(gh_avatar)
+
+    elif host == "gitlab.com" and path_parts:
+        namespace = path_parts[0]
+        gl_avatar = f"https://gitlab.com/{urllib.parse.quote(namespace)}.png?width=512"
+        urls.append(gl_avatar)
+
+    req = urllib.request.Request(
+        raw_url,
+        headers={
+            "User-Agent": "make-repo-mark/1.0 (+https://packers.radova.org)",
+            "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "text/html" in ctype or "application/xhtml+xml" in ctype or not ctype:
+                page_html = resp.read(250_000).decode("utf-8", errors="replace")
+                patterns = [
+                    r'<meta[^>]+(?:property|name)=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
+                    r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']og:image["\']',
+                    r'<meta[^>]+(?:property|name)=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
+                ]
+                for pat in patterns:
+                    for m in re.finditer(pat, page_html, flags=re.IGNORECASE):
+                        img_candidate = html.unescape(m.group(1)).strip()
+                        if not img_candidate or img_candidate.startswith("data:"):
+                            continue
+                        abs_url = urllib.parse.urljoin(raw_url, img_candidate)
+                        if abs_url not in urls:
+                            urls.append(abs_url)
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError):
+        pass
+
+    return urls
+
+
+def search_wikipedia_image_urls(pkg_name: str, description: str = "", limit: int = 3) -> list[str]:
+    urls: list[str] = []
+    clean_pkg = clean_pkg_name(pkg_name)
+    if not clean_pkg:
+        return urls
+
+    search_queries = [
+        f"{clean_pkg} software",
+        f"{clean_pkg} linux",
+        clean_pkg,
+    ]
+    headers = {"User-Agent": "make-repo-mark/1.0 (https://packers.radova.org)"}
+
+    candidate_titles: list[str] = []
+    for sq in search_queries:
+        params = urllib.parse.urlencode({
+            "action": "query",
+            "list": "search",
+            "srsearch": sq,
+            "srlimit": "3",
+            "format": "json",
+        })
+        api_url = f"https://en.wikipedia.org/w/api.php?{params}"
+        req = urllib.request.Request(api_url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                for item in data.get("query", {}).get("search") or []:
+                    title = (item.get("title") or "").strip()
+                    if title and title not in candidate_titles:
+                        candidate_titles.append(title)
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+            continue
+
+        if candidate_titles:
+            break
+
+    for title in candidate_titles[:3]:
+        params = urllib.parse.urlencode({
+            "action": "query",
+            "titles": title,
+            "prop": "pageimages",
+            "piprop": "original|thumbnail",
+            "pithumbsize": "800",
+            "format": "json",
+        })
+        api_url = f"https://en.wikipedia.org/w/api.php?{params}"
+        req = urllib.request.Request(api_url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                pages = data.get("query", {}).get("pages", {})
+                for pdata in pages.values():
+                    orig_url = ((pdata.get("original") or {}).get("source") or "").strip()
+                    thumb_url = ((pdata.get("thumbnail") or {}).get("source") or "").strip()
+                    for chosen in (orig_url, thumb_url):
+                        if chosen and not chosen.lower().endswith(".svg") and chosen not in urls:
+                            urls.append(chosen)
+                            if len(urls) >= limit:
+                                return urls
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+            continue
+
+    return urls
 
 
 def search_wikimedia_image_urls(query: str, limit: int = 5) -> list[str]:
@@ -338,11 +511,63 @@ def search_ddg_image_urls(query: str, limit: int = 5) -> list[str]:
     return urls
 
 
-def fetch_package_image(pkg_name: str, description: str, pkg_repo_dir: Path) -> str:
+def download_and_save_image(candidate_urls: list[str], pkg_repo_dir: Path) -> str | None:
+    for img_url in candidate_urls:
+        req = urllib.request.Request(
+            img_url,
+            headers={"User-Agent": "make-repo-mark/1.0 (+https://packers.radova.org)"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                content_type = (resp.headers.get("Content-Type") or "").lower()
+                data = resp.read()
+                if not data or len(data) < 256:
+                    continue
+
+                clean_path = img_url.lower().split("?")[0]
+                ext = ""
+                if "png" in content_type or clean_path.endswith(".png"):
+                    ext = ".png"
+                elif "jpeg" in content_type or "jpg" in content_type or clean_path.endswith((".jpg", ".jpeg")):
+                    ext = ".jpg"
+                elif "webp" in content_type or clean_path.endswith(".webp"):
+                    ext = ".webp"
+                elif "gif" in content_type or clean_path.endswith(".gif"):
+                    ext = ".gif"
+                else:
+                    continue
+
+                rel_img = f"assets/image/readme{ext}"
+                out_path = (pkg_repo_dir / rel_img).resolve()
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_bytes(data)
+                return rel_img
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+            continue
+    return None
+
+
+def fetch_package_image(
+    pkg_name: str,
+    description: str,
+    pkg_repo_dir: Path,
+    upstream_url: str = "",
+) -> str:
+    upstream_urls = search_upstream_image_urls(upstream_url, pkg_name=pkg_name)
+    saved = download_and_save_image(upstream_urls, pkg_repo_dir)
+    if saved:
+        return saved
+
+    wiki_urls = search_wikipedia_image_urls(pkg_name, description=description, limit=3)
+    saved = download_and_save_image(wiki_urls, pkg_repo_dir)
+    if saved:
+        return saved
+
     queries = [
-        f"{pkg_name} {description}".strip(),
-        f"{pkg_name} linux package binary",
         f"{pkg_name} linux package logo",
+        f"{pkg_name} linux package",
+        f"{pkg_name} {description} software".strip(),
         f"{pkg_name} screenshot",
         f"{pkg_name} logo",
     ]
@@ -356,45 +581,16 @@ def fetch_package_image(pkg_name: str, description: str, pkg_repo_dir: Path) -> 
             break
 
     if not candidate_urls:
-        for q in queries[:2]:
+        for q in queries:
             for u in search_ddg_image_urls(q, limit=4):
                 if u not in candidate_urls:
                     candidate_urls.append(u)
             if candidate_urls:
                 break
 
-    for img_url in candidate_urls:
-        req = urllib.request.Request(
-            img_url,
-            headers={"User-Agent": "make-repo-mark/1.0"},
-            method="GET",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                content_type = (resp.headers.get("Content-Type") or "").lower()
-                data = resp.read()
-                if not data or len(data) < 256:
-                    continue
-
-                ext = ".webp"
-                if "png" in content_type or img_url.lower().endswith(".png"):
-                    ext = ".png"
-                elif "jpeg" in content_type or "jpg" in content_type or img_url.lower().endswith((".jpg", ".jpeg")):
-                    ext = ".jpg"
-                elif "webp" in content_type or img_url.lower().endswith(".webp"):
-                    ext = ".webp"
-                elif "gif" in content_type or img_url.lower().endswith(".gif"):
-                    ext = ".gif"
-                else:
-                    continue
-
-                rel_img = f"assets/image/readme{ext}"
-                out_path = (pkg_repo_dir / rel_img).resolve()
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                out_path.write_bytes(data)
-                return rel_img
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
-            continue
+    saved = download_and_save_image(candidate_urls, pkg_repo_dir)
+    if saved:
+        return saved
 
     return "assets/image/readme.webp"
 
@@ -422,7 +618,7 @@ class ArchPackageParser(HTMLParser):
         self._th_buf: list[str] = []
         self._td_buf: list[str] = []
 
-        self._active_section: str | None = None  # "depslist" or "reqslist"
+        self._active_section: str | None = None
         self._section_depth = 0
         self._in_li = False
         self._li_parts: list[str] = []
@@ -656,13 +852,15 @@ def update_readme_for_pkg(
     target_org: str,
     github_token: str,
     repo_prefix: str,
-    fetch_image: bool = True,
+    fetch_image: bool,
+    failed_items: list[str],
+    notify_on_fail: bool,
 ) -> Path | None:
     pkg_name = clean_pkg_name(pkg_name)
     if not pkg_name:
         return None
 
-    pkg_repo_dir, org_repo_name = ensure_org_pkg_repo(
+    pkg_repo_dir, org_repo_name, clone_err = ensure_org_pkg_repo(
         pkg_name=pkg_name,
         repo_label=repo_label,
         target_org=target_org,
@@ -683,12 +881,24 @@ def update_readme_for_pkg(
         return None
 
     if pkg_repo_dir is None:
-        print(f"Warning: target repo directory unavailable for '{pkg_name}', skipping.", file=sys.stderr)
+        record_failure(
+            failed_items,
+            pkg_name,
+            clone_err or "target repo directory unavailable",
+            notify_on_fail=notify_on_fail,
+            org_label=target_org,
+        )
         return None
 
     fetched_repo, raw_html = fetch_arch_package_html(pkg_name, repo_label)
     if not fetched_repo:
-        print(f"Warning: failed fetching Arch Linux package page for '{pkg_name}', skipping.", file=sys.stderr)
+        record_failure(
+            failed_items,
+            pkg_name,
+            "failed fetching Arch Linux package page",
+            notify_on_fail=notify_on_fail,
+            org_label=target_org,
+        )
         return None
 
     parser = ArchPackageParser()
@@ -704,7 +914,6 @@ def update_readme_for_pkg(
     repository = fetched_repo
     upstream = meta_map.get("upstream url") or "-"
     licenses = meta_map.get("licenses") or "-"
-    maintainers = meta_map.get("maintainers") or "-"
     package_size = meta_map.get("package size") or "-"
     installed_size = meta_map.get("installed size") or "-"
     last_build = meta_map.get("build date") or "-"
@@ -712,7 +921,11 @@ def update_readme_for_pkg(
     last_updated = meta_map.get("last updated") or "-"
 
     readme_path = prepare_target_readme(pkg_repo_dir, readme_rel, template_readme)
-    img_rel_path = fetch_package_image(pkg_name, description, pkg_repo_dir) if fetch_image else "assets/image/readme.webp"
+    img_rel_path = (
+        fetch_package_image(pkg_name, description, pkg_repo_dir, upstream_url=upstream)
+        if fetch_image
+        else "assets/image/readme.webp"
+    )
     screenshots_md = f"![{pkg_name} screenshot]({img_rel_path})"
 
     content = readme_path.read_text(encoding="utf-8")
@@ -731,7 +944,7 @@ def update_readme_for_pkg(
         f"| Repository        | {repository} |",
         f"| Upstream          | {upstream} |",
         f"| License(s)        | {licenses} |",
-        f"| Maintainers       | Al Muhdil Karim |",
+        "| Maintainers       | Al Muhdil Karim |",
         f"| Package Size      | {package_size} |",
         f"| Installed Sise    | {installed_size} |",
         f"| Last Buid         | {last_build} |",
@@ -777,7 +990,7 @@ def update_readme_for_pkg(
     )
 
     readme_path.write_text(updated_content, encoding="utf-8")
-    print(
+    log(
         f"Updated {readme_path} ({target_org}/{org_repo_name}) for '{pkg_name}' "
         f"({max_rows} dep rows, img={img_rel_path}) from {build_packer_pkg_url(pkg_name, fetched_repo, 'x86_64')}"
     )
@@ -790,22 +1003,29 @@ def commit_and_push_org_repo(
     pkg_name: str,
     author_name: str,
     author_email: str,
-) -> None:
+) -> bool:
     if not (pkg_repo_dir / ".git").is_dir():
-        return
+        return False
 
     diff_res = run_git(["diff", "--quiet", "--", readme_rel], cwd=pkg_repo_dir)
     status_res = run_git(["status", "--porcelain"], cwd=pkg_repo_dir)
     if diff_res.returncode == 0 and not status_res.stdout.strip():
-        print(f"No changes detected in {pkg_repo_dir / readme_rel}.")
-        return
+        log(f"No changes detected in {pkg_repo_dir / readme_rel}.")
+        return True
 
-    run_git(["config", "user.name", author_name], cwd=pkg_repo_dir, check=True)
-    run_git(["config", "user.email", author_email], cwd=pkg_repo_dir, check=True)
-    run_git(["add", "."], cwd=pkg_repo_dir, check=True)
-    run_git(["commit", "-q", "-m", f"docs: update README and media for {pkg_name}"], cwd=pkg_repo_dir, check=True)
-    run_git(["push", "-q"], cwd=pkg_repo_dir, check=True)
-    print(f"Committed and pushed changes in {pkg_repo_dir.name}.")
+    try:
+        run_git(["config", "user.name", author_name], cwd=pkg_repo_dir, check=True)
+        run_git(["config", "user.email", author_email], cwd=pkg_repo_dir, check=True)
+        run_git(["add", "."], cwd=pkg_repo_dir, check=True)
+        run_git(["commit", "-q", "-m", f"docs: update README and media for {pkg_name}"], cwd=pkg_repo_dir, check=True)
+        run_git(["push", "-q"], cwd=pkg_repo_dir, check=True)
+    except subprocess.CalledProcessError as exc:
+        err_msg = (exc.stderr or exc.stdout or str(exc)).strip()
+        log(f"Warning: git push failed in '{pkg_repo_dir.name}': {err_msg}", err=True)
+        return False
+
+    log(f"Committed and pushed changes in {pkg_repo_dir.name}.")
+    return True
 
 
 def main() -> None:
@@ -821,8 +1041,9 @@ def main() -> None:
     readme_rel = os.environ.get("README_FILE", "README.md").strip() or "README.md"
     template_readme = (repo_root / "README.md").resolve()
 
-    commit_changes = os.environ.get("COMMIT_CHANGES", "false").strip().lower() == "true"
-    fetch_image = os.environ.get("FETCH_IMAGE", "true").strip().lower() != "false"
+    commit_changes = os.environ.get("COMMIT_CHANGES", "false").strip().lower() in ("1", "true", "yes")
+    fetch_image = os.environ.get("FETCH_IMAGE", "true").strip().lower() not in ("0", "false", "no")
+    notify_on_fail = os.environ.get("TELEGRAM_NOTIFY_ON_FAIL", "false").strip().lower() in ("1", "true", "yes")
     sleep_sec = float(os.environ.get("SLEEP_SEC", "1") or "1")
 
     target_org = (
@@ -843,9 +1064,16 @@ def main() -> None:
     author_name = os.environ.get("GIT_AUTHOR_NAME", "Al Muhdil Karim").strip()
     author_email = os.environ.get("GIT_AUTHOR_EMAIL", "null@yuros.org").strip()
 
+    failed_items: list[str] = []
+    updated_items: list[tuple[Path, str]] = []
+    processed = 0
+
+    log(f"Starting make-repo-mark | org={target_org or '-'} | pack={pack_name} | start_line={start_line}")
+
     if len(sys.argv) >= 2 and sys.argv[1].strip():
         single_pkg = sys.argv[1].strip()
         single_repo = sys.argv[2].strip() if len(sys.argv) >= 3 and sys.argv[2].strip() else pack_name
+        processed = 1
         updated_dir = update_readme_for_pkg(
             pkg_name=single_pkg,
             repo_label=single_repo,
@@ -857,57 +1085,99 @@ def main() -> None:
             github_token=github_token,
             repo_prefix=repo_prefix,
             fetch_image=fetch_image,
-        )
-        if commit_changes and updated_dir is not None:
-            commit_and_push_org_repo(updated_dir, readme_rel, single_pkg, author_name, author_email)
-        return
-
-    list_file = resolve_pack_list_file(repo_root, pack_name)
-    repo_label = os.environ.get("REPO_LABEL", list_file.stem).strip() or list_file.stem
-
-    if not list_file.is_file():
-        print(f"Error: staged pack file not found: '{list_file}' (checked staged/arch/*.txt)", file=sys.stderr)
-        sys.exit(1)
-
-    raw_lines = list_file.read_text(encoding="utf-8", errors="replace").splitlines()
-    sliced_lines = raw_lines[max(start_line - 1, 0):]
-
-    updated_items: list[tuple[Path, str]] = []
-    processed = 0
-    for raw_line in sliced_lines:
-        clean_pkg = clean_pkg_name(raw_line)
-        if not clean_pkg or clean_pkg.startswith("#"):
-            continue
-
-        if max_repos > 0 and processed >= max_repos:
-            print(f"Reached MAX_REPOS ({max_repos}).")
-            break
-
-        updated_dir = update_readme_for_pkg(
-            pkg_name=clean_pkg,
-            repo_label=repo_label,
-            readme_rel=readme_rel,
-            template_readme=template_readme,
-            repo_root=repo_root,
-            rep_base_dir=rep_base_dir,
-            target_org=target_org,
-            github_token=github_token,
-            repo_prefix=repo_prefix,
-            fetch_image=fetch_image,
+            failed_items=failed_items,
+            notify_on_fail=notify_on_fail,
         )
         if updated_dir is not None:
-            updated_items.append((updated_dir, clean_pkg))
+            if commit_changes:
+                pushed = commit_and_push_org_repo(updated_dir, readme_rel, single_pkg, author_name, author_email)
+                if not pushed:
+                    record_failure(
+                        failed_items,
+                        single_pkg,
+                        "git commit/push failed",
+                        notify_on_fail=notify_on_fail,
+                        org_label=target_org,
+                    )
+                else:
+                    updated_items.append((updated_dir, single_pkg))
+            else:
+                updated_items.append((updated_dir, single_pkg))
+    else:
+        list_file = resolve_pack_list_file(repo_root, pack_name)
+        repo_label = os.environ.get("REPO_LABEL", list_file.stem).strip() or list_file.stem
 
-        processed += 1
+        if not list_file.is_file():
+            err_msg = f"Error: staged pack file not found: '{list_file}' (checked staged/arch/*.txt)"
+            log(err_msg, err=True)
+            send_telegram_notify(f"[make-repo-mark] {target_org or '-'} | pack={pack_name}\n{err_msg}")
+            sys.exit(1)
 
-        if sleep_sec > 0:
-            time.sleep(sleep_sec)
+        raw_lines = list_file.read_text(encoding="utf-8", errors="replace").splitlines()
+        sliced_lines = raw_lines[max(start_line - 1, 0):]
 
-    print(f"Completed README batch: processed {processed} packages from {list_file}.")
+        for raw_line in sliced_lines:
+            clean_pkg = clean_pkg_name(raw_line)
+            if not clean_pkg or clean_pkg.startswith("#"):
+                continue
 
-    if commit_changes:
-        for pkg_dir, pkg_label in updated_items:
-            commit_and_push_org_repo(pkg_dir, readme_rel, pkg_label, author_name, author_email)
+            if max_repos > 0 and processed >= max_repos:
+                log(f"Reached MAX_REPOS ({max_repos}).")
+                break
+
+            updated_dir = update_readme_for_pkg(
+                pkg_name=clean_pkg,
+                repo_label=repo_label,
+                readme_rel=readme_rel,
+                template_readme=template_readme,
+                repo_root=repo_root,
+                rep_base_dir=rep_base_dir,
+                target_org=target_org,
+                github_token=github_token,
+                repo_prefix=repo_prefix,
+                fetch_image=fetch_image,
+                failed_items=failed_items,
+                notify_on_fail=notify_on_fail,
+            )
+            if updated_dir is not None:
+                updated_items.append((updated_dir, clean_pkg))
+
+            processed += 1
+
+            if sleep_sec > 0:
+                time.sleep(sleep_sec)
+
+        log(f"Completed README batch: processed {processed} packages from {list_file}.")
+
+        if commit_changes:
+            pushed_items: list[tuple[Path, str]] = []
+            for pkg_dir, pkg_label in updated_items:
+                pushed = commit_and_push_org_repo(pkg_dir, readme_rel, pkg_label, author_name, author_email)
+                if pushed:
+                    pushed_items.append((pkg_dir, pkg_label))
+                else:
+                    record_failure(
+                        failed_items,
+                        pkg_label,
+                        "git commit/push failed",
+                        notify_on_fail=notify_on_fail,
+                        org_label=target_org,
+                    )
+            updated_items = pushed_items
+
+    summary_lines = [
+        f"[make-repo-mark] {target_org or '-'} | pack={pack_name}",
+        f"Processed: {processed} | Updated: {len(updated_items)} | Failed: {len(failed_items)}",
+    ]
+    if failed_items:
+        summary_lines.append("Failed packages:")
+        summary_lines.extend(failed_items[:20])
+        if len(failed_items) > 20:
+            summary_lines.append(f"...and {len(failed_items) - 20} more")
+
+    summary = "\n".join(summary_lines)
+    log(summary)
+    send_telegram_notify(summary)
 
 
 if __name__ == "__main__":
