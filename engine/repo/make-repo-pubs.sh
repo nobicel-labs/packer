@@ -2,17 +2,18 @@
 # Al Muhdil Karim <null@yuros.org>
 set -euo pipefail
 
-base_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-repo_dir="$(git -C "$base_dir" rev-parse --show-toplevel 2>/dev/null || cd "$base_dir/../.." && pwd)"
-repo_dir="$(printf '%s' "$repo_dir" | tr -d '\r\n' | xargs)"
+base_dir="/home/runner/work/verapol/verapol"
+if [[ ! -d "$base_dir" ]]; then
+  base_dir="$(git -C "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" rev-parse --show-toplevel 2>/dev/null || pwd)"
+fi
 
-gh_org="${gh_org:-${GH_ORG:-${github_orgs_names:-${github_repo_owner:-${GITHUB_REPOSITORY_OWNER:-}}}}}"
-gh_tok="${gh_tok:-${GH_TOKEN:-${github_repo_token:-${GITHUB_TOKEN:-}}}}"
+gh_org="${gh_org:-${GH_ORG:-${GITHUB_REPOSITORY_OWNER:-}}}"
+gh_tok="${gh_tok:-${GH_TOKEN:-${GITHUB_TOKEN:-}}}"
 pack_id="${pack_id:-${PACK_NAME:-extra}}"
 arch_id="${arch_id:-${ARCH:-x86_64}}"
 line_idx="${line_idx:-${START_LINE:-1}}"
 max_cnt="${max_cnt:-${MAX_REPOS:-0}}"
-pre_rep="${pre_rep:-${REPO_PREFIX:-${repo_name_prefixs:-}}}"
+pre_rep="${pre_rep:-${REPO_PREFIX:-}}"
 pre_tag="${pre_tag:-${RELEASE_TAG_PREFIX:-}}"
 gap_sec="${gap_sec:-${SLEEP_SEC:-1}}"
 list_fp="${list_fp:-${LIST_FILE:-}}"
@@ -46,9 +47,8 @@ export GITHUB_TOKEN="$gh_tok"
 
 trim_val() {
   local raw_in="$1"
-  raw_in="${raw_in//$''/}"
-  raw_in="${raw_in//$'
-'/}"
+  raw_in="${raw_in//$'\r'/}"
+  raw_in="${raw_in//$'\n'/}"
   echo "$raw_in" | xargs
 }
 
@@ -73,42 +73,18 @@ make_rep() {
   fi
 }
 
-strip_dup_root() {
-  local raw_p="$1"
-  local clean_r="${repo_dir#/}"
-  raw_p="$(printf '%s' "$raw_p" | tr -d '\r\n' | xargs)"
-
-  while [[ "$raw_p" == "${repo_dir}${repo_dir}"* || "$raw_p" == "${repo_dir}/${clean_r}"* ]]; do
-    if [[ "$raw_p" == "${repo_dir}/${clean_r}"* ]]; then
-      raw_p="${repo_dir}${raw_p#"${repo_dir}/${clean_r}"}"
-    else
-      raw_p="${raw_p#"$repo_dir"}"
-    fi
-  done
-
-  if [[ "$raw_p" == "${repo_dir}/${repo_dir}"* ]]; then
-    raw_p="${raw_p#"$repo_dir"}"
-  fi
-
-  printf '%s' "$raw_p"
-}
-
 find_lst() {
-  local raw_p
   if [[ -n "$list_fp" ]]; then
-    raw_p="$(strip_dup_root "$list_fp")"
-    if [[ "$raw_p" == "$repo_dir"/* || "$raw_p" == /* ]]; then
-      strip_dup_root "$raw_p"
+    if [[ "$list_fp" == /* ]]; then
+      echo "$list_fp"
     else
-      strip_dup_root "${repo_dir}/${raw_p}"
+      echo "${base_dir}/${list_fp}"
     fi
     return 0
   fi
 
-  local stg_fp
-  local leg_fp
-  stg_fp="$(strip_dup_root "${repo_dir}/staged/arch/${pack_id}.txt")"
-  leg_fp="$(strip_dup_root "${repo_dir}/.git/pack/${pack_id}.txt")"
+  local stg_fp="${base_dir}/staged/arch/${pack_id}.txt"
+  local leg_fp="${base_dir}/.git/pack/${pack_id}.txt"
 
   if [[ -f "$stg_fp" ]]; then
     echo "$stg_fp"
@@ -164,7 +140,7 @@ find_pkg() {
       local dir_ul="${m_url}/${rep_id}/os/${tgt_ar}/"
       local hit_fn
       hit_fn="$(curl -fsSL --max-time 15 "$dir_ul" 2>/dev/null \
-        | grep -oE "${pkg_nm}-[^\"\'<>[:space:]]+\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
+        | grep -oE "${pkg_nm}-[^\"'<>[:space:]]+\.(pkg\.tar\.(zst|xz|gz|bz2|lz4))" \
         | sort -V \
         | tail -n 1 || true)"
       if [[ -n "$hit_fn" ]]; then
@@ -262,7 +238,7 @@ main() {
 
   local lst_fp
   lst_fp="$(find_lst)"
-  local rep_lb="${REPO_LABEL:-$(basename "$lst_fp" .txt)}"
+  local rep_lb="${rep_lbl:-$(basename "$lst_fp" .txt)}"
   rep_lb="$(printf '%s' "$rep_lb" | tr -d '\r\n' | xargs)"
 
   if [[ ! -f "$lst_fp" ]]; then
