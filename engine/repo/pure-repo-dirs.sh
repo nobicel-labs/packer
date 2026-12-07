@@ -5,10 +5,10 @@ set -euo pipefail
 
 PURE_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="${ENGINE_DIR:-$(cd -- "${PURE_SCRIPT_DIR}/.." && pwd)}"
-MAKE_REPO_SCRIPT="${PURE_SCRIPT_DIR}/make-repo-pool.sh"
+MAKE_REPO_SCRIPT="${PURE_SCRIPT_DIR}/make-repo-dirs.sh"
 
 if [[ ! -f "$MAKE_REPO_SCRIPT" ]]; then
-    echo "Error: make-repo-pool.sh not found at '${MAKE_REPO_SCRIPT}'" >&2
+    echo "Error: make-repo-dirs.sh not found at '${MAKE_REPO_SCRIPT}'" >&2
     return 1 2>/dev/null || exit 1
 fi
 
