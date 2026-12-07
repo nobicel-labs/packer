@@ -27,7 +27,7 @@ github_orgs_names="${github_orgs_names:-${github_repo_owner:-}}"
 github_repo_token="${github_repo_token:-}"
 repo_name_prefixs="${repo_name_prefixs:-}"
 repo_private_stat="${repo_private_stat:-false}"
-fetch_arch_desc="${fetch_arch_desc:-false}"
+fetch_arch_desc="${fetch_arch_desc:-true}"
 
 _repo_require_curl() {
     if ! command -v curl >/dev/null 2>&1; then
@@ -137,7 +137,19 @@ _repo_fetch_arch_desc() {
         html="$(curl -fsSL --max-time 10 "$url" 2>/dev/null || true)"
         [[ -z "$html" ]] && continue
 
-        desc="$(printf '%s' "$html" | tr '\n' ' ' | sed -n 's/.*<meta[^>]*name=["'\'']description["'\''][^>]*content=["'\'']\([^"'\'']*\)["'\''].*/\1/p' | _repo_decode_html_entities | xargs)"
+        desc="$(printf '%s' "$html" \
+            | tr '\n' ' ' \
+            | sed -n 's/.*<meta[^>]*name=["'\'']description["'\''][^>]*content=["'\'']\([^"'\'']*\)["'\''].*/\1/p' \
+            | _repo_decode_html_entities \
+            | xargs)"
+
+        if [[ -z "$desc" ]]; then
+            desc="$(printf '%s' "$html" \
+                | tr '\n' ' ' \
+                | sed -n 's/.*<td[^>]*class=["'\'']wrap["'\''][^>]*>\([^<]*\)<\/td>.*/\1/p' \
+                | _repo_decode_html_entities \
+                | xargs)"
+        fi
 
         if [[ -n "$desc" ]]; then
             printf '%s' "$desc"
