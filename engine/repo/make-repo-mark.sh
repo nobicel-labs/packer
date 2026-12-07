@@ -1,463 +1,476 @@
-#!/usr/bin/env bash
+#!/usr/bin/env python3
 # Al Muhdil Karim <null@yuros.org>
 
-set -euo pipefail
+from __future__ import annotations
 
-MARK_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-ENGINE_DIR="${ENGINE_DIR:-$(cd -- "${MARK_SCRIPT_DIR}/.." && pwd)}"
+import html
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from html.parser import HTMLParser
+from pathlib import Path
 
-ws_root="${TMPDIR:-/tmp}/pool-repo-workspace"
-rep_base_dir="${rep_base_dir:-${ws_root}/repos}"
 
-PACK_NAME="${PACK_NAME:-extra}"
-START_LINE="${START_LINE:-1}"
-MAX_REPOS="${MAX_REPOS:-0}"
-README_FILE="${README_FILE:-README.md}"
-COMMIT_CHANGES="${COMMIT_CHANGES:-false}"
-SLEEP_SEC="${SLEEP_SEC:-1}"
+def clean_pkg_name(name: str) -> str:
+    return " ".join(name.replace("\r", "").strip().split())
 
-github_orgs_names="${github_orgs_names:-${github_repo_owner:-}}"
-github_repo_token="${github_repo_token:-${GH_TOKEN:-}}"
-repo_name_prefixs="${repo_name_prefixs:-${REPO_PREFIX:-}}"
 
-GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-Al Muhdil Karim}"
-GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-null@yuros.org}"
+def sanitize_repo_name(name: str) -> str:
+    name = clean_pkg_name(name)
+    name = re.sub(r"\++", " -plus- ", name)
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
+    name = "-".join(name.split())
+    name = re.sub(r"-{2,}", "-", name).strip("-")
+    return name
 
-if ! command -v curl >/dev/null 2>&1; then
-    echo "Error: curl is required." >&2
-    exit 1
-fi
 
-_mark_clean_pkg_name() {
-    local name="$1"
-    printf '%s' "$name" | tr -d '\r' | xargs
-}
+def clean_html_text(val: str) -> str:
+    val = html.unescape(val or "")
+    return re.sub(r"\s+", " ", val).strip()
 
-_mark_sanitize_repo_name() {
-    local name="$1"
-    name="$(_mark_clean_pkg_name "$name")"
 
-    name="$(printf '%s' "$name" | sed -E 's/\++/ -plus- /g; s/[^A-Za-z0-9._-]+/-/g')"
-    name="$(printf '%s' "$name" | xargs | tr ' ' '-')"
-    name="$(printf '%s' "$name" | sed -E 's/-{2,}/-/g; s/^-+|-+$//g')"
-
-    printf '%s' "$name"
-}
-
-_mark_detect_repo_root() {
-    local repo_root
-    repo_root="$(git -C "$MARK_SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
-    if [[ -n "$repo_root" ]]; then
-        printf '%s' "$repo_root"
-        return 0
-    fi
-    (cd -- "${ENGINE_DIR}/.." && pwd)
-}
-
-_mark_detect_default_org() {
-    if [[ -n "${GITHUB_REPOSITORY_OWNER:-}" ]]; then
-        printf '%s' "$GITHUB_REPOSITORY_OWNER"
-        return 0
-    fi
-
-    local repo_root remote_url
-    repo_root="$(_mark_detect_repo_root)"
-    remote_url="$(git -C "$repo_root" remote get-url origin 2>/dev/null || true)"
-    if [[ "$remote_url" =~ github\.com[:/]([^/]+)/[^/]+(\.git)?$ ]]; then
-        printf '%s' "${BASH_REMATCH[1]}"
-        return 0
-    fi
-}
-
-_mark_resolve_pack_list_file() {
-    local repo_root="$1"
-    local pack_name="$2"
-
-    if [[ -n "${LIST_FILE:-}" ]]; then
-        printf '%s' "$LIST_FILE"
-        return 0
-    fi
-
-    local staged_file="${repo_root}/staged/arch/${pack_name}.txt"
-    local legacy_file="${repo_root}/.git/pack/${pack_name}.txt"
-
-    if [[ -f "$staged_file" ]]; then
-        printf '%s' "$staged_file"
-        return 0
-    fi
-
-    if [[ -f "$legacy_file" ]]; then
-        printf '%s' "$legacy_file"
-        return 0
-    fi
-
-    printf '%s' "$staged_file"
-}
-
-_mark_has_make_json() {
-    local pkg_name="$1"
-    local repo_label="$2"
-    local sanitized_name org_repo_name target_org readme_dir repo_root
-
-    sanitized_name="$(_mark_sanitize_repo_name "$pkg_name")"
-    org_repo_name="${repo_name_prefixs}${sanitized_name}"
-    readme_dir="$(dirname -- "$README_FILE")"
-    repo_root="$(_mark_detect_repo_root)"
-
-    local local_candidates=(
-        "${readme_dir}/configs/make.json"
-        "${rep_base_dir}/${repo_label}/${sanitized_name}/configs/make.json"
-        "${repo_root}/${org_repo_name}/configs/make.json"
+def run_git(args: list[str], cwd: Path | None = None, check: bool = False) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd) if cwd else None,
+        text=True,
+        capture_output=True,
+        check=check,
     )
 
-    local candidate
-    for candidate in "${local_candidates[@]}"; do
-        if [[ -f "$candidate" ]]; then
-            echo "Skipping '${pkg_name}': found local '${candidate}'."
-            return 0
-        fi
-    done
 
-    target_org="${github_orgs_names:-${GH_ORG:-$(_mark_detect_default_org || true)}}"
-    if [[ -n "$target_org" && -n "$github_repo_token" ]]; then
-        local status_code
-        status_code=$(curl -sS -o /dev/null -w "%{http_code}" \
-            -H "Authorization: Bearer ${github_repo_token}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${target_org}/${org_repo_name}/contents/configs/make.json") || status_code="000"
+def detect_repo_root(script_dir: Path) -> Path:
+    res = run_git(["rev-parse", "--show-toplevel"], cwd=script_dir)
+    if res.returncode == 0 and res.stdout.strip():
+        return Path(res.stdout.strip())
+    return script_dir.parent.parent.resolve()
 
-        if [[ "$status_code" == "200" ]]; then
-            echo "Skipping '${pkg_name}': found 'configs/make.json' in ${target_org}/${org_repo_name}."
-            return 0
-        fi
-    fi
 
-    return 1
-}
+def detect_default_org(repo_root: Path) -> str:
+    env_owner = os.environ.get("GITHUB_REPOSITORY_OWNER", "").strip()
+    if env_owner:
+        return env_owner
 
-_mark_strip_tags_and_unescape() {
-    sed -E 's/<[^>]+>//g' \
-        | sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g; s/&nbsp;/ /g' \
-        | tr -s '[:space:]' ' ' \
-        | xargs
-}
+    res = run_git(["remote", "get-url", "origin"], cwd=repo_root)
+    if res.returncode == 0:
+        remote_url = res.stdout.strip()
+        m = re.search(r"github\.com[:/]([^/]+)/[^/]+(?:\.git)?$", remote_url)
+        if m:
+            return m.group(1)
+    return ""
 
-_mark_extract_meta_field() {
-    local html_file="$1"
-    local label="$2"
-    local fallback="${3:--}"
-    local val
 
-    val="$(tr '\n' ' ' < "$html_file" \
-        | sed -n "s/.*<th[^>]*>[[:space:]]*${label}[[:space:]]*<\/th>[[:space:]]*<td[^>]*>\(.*\)<\/td>.*/\1/p" \
-        | sed -E 's/<\/td>.*$//' \
-        | _mark_strip_tags_and_unescape)"
+def resolve_pack_list_file(repo_root: Path, pack_name: str) -> Path:
+    env_list = os.environ.get("LIST_FILE", "").strip()
+    if env_list:
+        return Path(env_list)
 
-    if [[ -z "$val" ]]; then
-        printf '%s' "$fallback"
-    else
-        printf '%s' "$val"
-    fi
-}
+    staged_file = repo_root / "staged" / "arch" / f"{pack_name}.txt"
+    legacy_file = repo_root / ".git" / "pack" / f"{pack_name}.txt"
 
-_mark_extract_dep_section() {
-    local html_file="$1"
-    local heading_prefix="$2"
-    local out_file="$3"
+    if staged_file.is_file():
+        return staged_file
+    if legacy_file.is_file():
+        return legacy_file
+    return staged_file
 
-    : > "$out_file"
 
-    tr '\n' ' ' < "$html_file" \
-        | sed -E 's/>/>\n/g' \
-        | awk -v prefix="$heading_prefix" '
-            BEGIN {
-                IGNORECASE = 1
-                in_sec = 0
-                in_li = 0
-                in_heading = 0
-                buf = ""
-                h_buf = ""
-            }
-            /^<h[234][^>]*>/ {
-                if (in_sec == 1) {
-                    exit
-                }
-                in_heading = 1
-                h_buf = ""
-                next
-            }
-            in_heading == 1 {
-                if ($0 ~ /^<\/h[234]>/) {
-                    in_heading = 0
-                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", h_buf)
-                    gsub(/[[:space:]]+/, " ", h_buf)
-                    if (index(tolower(h_buf), tolower(prefix)) > 0) {
-                        in_sec = 1
-                    }
-                    h_buf = ""
-                    next
-                }
-                if ($0 !~ /^</) {
-                    h_buf = (h_buf == "" ? $0 : h_buf " " $0)
-                }
-                next
-            }
-            in_sec == 1 && /^<li[^>]*>/ {
-                in_li = 1
-                buf = ""
-                next
-            }
-            in_sec == 1 && in_li == 1 {
-                if ($0 ~ /^<\/li>/) {
-                    in_li = 0
-                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", buf)
-                    gsub(/[[:space:]]+/, " ", buf)
-                    if (buf != "") {
-                        print buf
-                    }
-                    buf = ""
-                    next
-                }
-                if ($0 !~ /^</) {
-                    buf = (buf == "" ? $0 : buf " " $0)
-                }
-                next
-            }
-        ' \
-        | sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g; s/&nbsp;/ /g' \
-        | awk '!seen[$0]++' > "$out_file"
-}
+def has_make_json(
+    pkg_name: str,
+    repo_label: str,
+    readme_path: Path,
+    repo_root: Path,
+    rep_base_dir: Path,
+    target_org: str,
+    github_token: str,
+    repo_prefix: str,
+) -> bool:
+    sanitized_name = sanitize_repo_name(pkg_name)
+    org_repo_name = f"{repo_prefix}{sanitized_name}"
 
-_mark_escape_sed_repl() {
-    printf '%s' "$1" | sed -e 's/[&|]/\\&/g'
-}
+    local_candidates = [
+        readme_path.parent / "configs" / "make.json",
+        rep_base_dir / repo_label / sanitized_name / "configs" / "make.json",
+        repo_root / org_repo_name / "configs" / "make.json",
+    ]
 
-_mark_readme_for_pkg() {
-    local pkg_name="$1"
-    local repo_label="$2"
+    for candidate in local_candidates:
+        if candidate.is_file():
+            print(f"Skipping '{pkg_name}': found local '{candidate}'.")
+            return True
 
-    pkg_name="$(_mark_clean_pkg_name "$pkg_name")"
-    [[ -z "$pkg_name" ]] && return 0
+    if target_org and github_token:
+        api_url = f"https://api.github.com/repos/{target_org}/{org_repo_name}/contents/configs/make.json"
+        req = urllib.request.Request(
+            api_url,
+            headers={
+                "Authorization": f"Bearer {github_token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "make-repo-mark/1.0",
+            },
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                if resp.status == 200:
+                    print(f"Skipping '{pkg_name}': found 'configs/make.json' in {target_org}/{org_repo_name}.")
+                    return True
+        except urllib.error.HTTPError:
+            pass
+        except urllib.error.URLError:
+            pass
 
-    if [[ ! -f "$README_FILE" ]]; then
-        echo "Error: README file not found: '$README_FILE'" >&2
-        return 1
-    fi
+    return False
 
-    if _mark_has_make_json "$pkg_name" "$repo_label"; then
-        return 0
-    fi
 
-    local tmp_html="" f_deps="" f_makedeps="" f_optdeps="" f_checkdeps="" f_reqby=""
-    local meta_file="" dep_file="" out_file=""
-
-    tmp_html="$(mktemp)"
-    f_deps="$(mktemp)"
-    f_makedeps="$(mktemp)"
-    f_optdeps="$(mktemp)"
-    f_checkdeps="$(mktemp)"
-    f_reqby="$(mktemp)"
-    meta_file="$(mktemp)"
-    dep_file="$(mktemp)"
-    out_file="$(mktemp)"
-
-    trap 'rm -f -- "${tmp_html:-}" "${f_deps:-}" "${f_makedeps:-}" "${f_optdeps:-}" "${f_checkdeps:-}" "${f_reqby:-}" "${meta_file:-}" "${dep_file:-}" "${out_file:-}"' RETURN
-
-    local fetched_repo=""
-    local candidate_repo url
-    for candidate_repo in "$repo_label" "extra" "core" "multilib"; do
-        [[ -z "$candidate_repo" ]] && continue
-        url="https://archlinux.org/packages/${candidate_repo}/x86_64/${pkg_name}/"
-        if curl -fsSL --max-time 15 "$url" -o "$tmp_html" 2>/dev/null; then
-            if grep -q "Description:" "$tmp_html"; then
-                fetched_repo="$candidate_repo"
-                break
-            fi
-        fi
-    done
-
-    if [[ -z "$fetched_repo" ]]; then
-        echo "Warning: failed fetching Arch Linux package page for '${pkg_name}', skipping." >&2
-        return 0
-    fi
-
-    local description package_lead architecture repository upstream licenses
-    local maintainers package_size installed_size last_build signature_date last_updated
-
-    description="$(_mark_extract_meta_field "$tmp_html" "Description:" "${fetched_repo} package ${pkg_name}")"
-    package_lead="Arch Linux \`x86_64\` package from \`${fetched_repo}\`"
-    architecture="$(_mark_extract_meta_field "$tmp_html" "Architecture:" "x86_64")"
-    repository="$fetched_repo"
-    upstream="$(_mark_extract_meta_field "$tmp_html" "Upstream URL:" "-")"
-    licenses="$(_mark_extract_meta_field "$tmp_html" "Licenses:" "-")"
-    maintainers="$(_mark_extract_meta_field "$tmp_html" "Maintainers:" "-")"
-    package_size="$(_mark_extract_meta_field "$tmp_html" "Package Size:" "-")"
-    installed_size="$(_mark_extract_meta_field "$tmp_html" "Installed Size:" "-")"
-    last_build="$(_mark_extract_meta_field "$tmp_html" "Build Date:" "-")"
-    signature_date="$(_mark_extract_meta_field "$tmp_html" "Signature Date:" "-")"
-    last_updated="$(_mark_extract_meta_field "$tmp_html" "Last Updated:" "-")"
-
-    _mark_extract_dep_section "$tmp_html" "Dependencies (" "$f_deps"
-    _mark_extract_dep_section "$tmp_html" "Make Dependencies (" "$f_makedeps"
-    _mark_extract_dep_section "$tmp_html" "Optional Dependencies (" "$f_optdeps"
-    _mark_extract_dep_section "$tmp_html" "Check Dependencies (" "$f_checkdeps"
-    _mark_extract_dep_section "$tmp_html" "Required By (" "$f_reqby"
-
-    local c_deps c_makedeps c_optdeps c_checkdeps c_reqby max_rows cnt
-    c_deps="$(wc -l < "$f_deps")"
-    c_makedeps="$(wc -l < "$f_makedeps")"
-    c_optdeps="$(wc -l < "$f_optdeps")"
-    c_checkdeps="$(wc -l < "$f_checkdeps")"
-    c_reqby="$(wc -l < "$f_reqby")"
-
-    max_rows="$c_deps"
-    for cnt in "$c_makedeps" "$c_optdeps" "$c_checkdeps" "$c_reqby"; do
-        if (( cnt > max_rows )); then
-            max_rows="$cnt"
-        fi
-    done
-
-    cat > "$meta_file" <<EOF
-| Meta              | Description   |
-|-------------------|---------------|
-| Architecture      | ${architecture} |
-| Repository        | ${repository} |
-| Upstream          | ${upstream} |
-| License(s)        | ${licenses} |
-| Maintainers       | ${maintainers} |
-| Package Size      | ${package_size} |
-| Installed Sise    | ${installed_size} |
-| Last Buid         | ${last_build} |
-| Signature Date    | ${signature_date} |
-| Last Updated      | ${last_updated} |
-EOF
-
-    local i v1 v2 v3 v4 v5
-    {
-        echo "| Dependencies      | Make Dependencies   | Optional Dependencies | Check Dependencies  | Required By  |"
-        echo "|-------------------|---------------------|-----------------------| --------------------| -------------|"
-        for (( i = 1; i <= max_rows; i++ )); do
-            v1="$(sed -n "${i}p" "$f_deps")"
-            v2="$(sed -n "${i}p" "$f_makedeps")"
-            v3="$(sed -n "${i}p" "$f_optdeps")"
-            v4="$(sed -n "${i}p" "$f_checkdeps")"
-            v5="$(sed -n "${i}p" "$f_reqby")"
-            [[ -z "$v1" ]] && v1="-"
-            [[ -z "$v2" ]] && v2="-"
-            [[ -z "$v3" ]] && v3="-"
-            [[ -z "$v4" ]] && v4="-"
-            [[ -z "$v5" ]] && v5="-"
-            printf '| %s | %s | %s | %s | %s |\n' "$v1" "$v2" "$v3" "$v4" "$v5"
-        done
-    } > "$dep_file"
-
-    local esc_pkg esc_lead esc_desc
-    esc_pkg="$(_mark_escape_sed_repl "$pkg_name")"
-    esc_lead="$(_mark_escape_sed_repl "$package_lead")"
-    esc_desc="$(_mark_escape_sed_repl "$description")"
-
-    sed -e "s|\[PACKAGE_NAME\]|${esc_pkg}|g" \
-        -e "s|\[PACKAGE_LEAD\]|${esc_lead}|g" \
-        -e "s|\[PACKAGE_DESCRIPTION\]|${esc_desc}|g" \
-        "$README_FILE" > "$out_file"
-
-    awk -v meta_path="$meta_file" -v dep_path="$dep_file" '
-        BEGIN {
-            while ((getline line < meta_path) > 0) {
-                meta_block = (meta_block == "" ? line : meta_block "\n" line)
-            }
-            close(meta_path)
-
-            while ((getline line < dep_path) > 0) {
-                dep_block = (dep_block == "" ? line : dep_block "\n" line)
-            }
-            close(dep_path)
-
-            in_meta = 0
-            in_dep = 0
+class ArchPackageParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.meta_map: dict[str, str] = {}
+        self.dep_lists: dict[str, list[str]] = {
+            "deps": [],
+            "makedeps": [],
+            "optdeps": [],
+            "checkdeps": [],
+            "required_by": [],
         }
-        /^\|[[:space:]]*Meta[[:space:]]*\|[[:space:]]*Description[[:space:]]*\|/ {
-            print meta_block
-            in_meta = 1
-            next
+
+        self._in_tr = False
+        self._in_th = False
+        self._in_td = False
+        self._th_buf: list[str] = []
+        self._td_buf: list[str] = []
+
+        self._in_heading = False
+        self._heading_buf: list[str] = []
+        self._active_dep_key: str | None = None
+        self._in_li = False
+        self._li_buf: list[str] = []
+
+    @staticmethod
+    def _match_dep_key(heading_text: str) -> str | None:
+        h = clean_html_text(heading_text).lower()
+        patterns = {
+            "deps": r"^dependencies\b",
+            "makedeps": r"^make dependencies\b",
+            "optdeps": r"^optional dependencies\b",
+            "checkdeps": r"^check dependencies\b",
+            "required_by": r"^required by\b",
         }
-        in_meta == 1 {
-            if ($0 ~ /^[[:space:]]*\|/) next
-            in_meta = 0
-        }
-        /^\|[[:space:]]*Dependencies[[:space:]]*\|[[:space:]]*Make Dependencies[[:space:]]*\|/ {
-            print dep_block
-            in_dep = 1
-            next
-        }
-        in_dep == 1 {
-            if ($0 ~ /^[[:space:]]*\|/) next
-            in_dep = 0
-        }
-        {
-            print $0
-        }
-    ' "$out_file" > "$README_FILE"
+        for key, pat in patterns.items():
+            if re.search(pat, h):
+                return key
+        return None
 
-    echo "Updated ${README_FILE} for '${pkg_name}' (${max_rows} dep rows) from https://archlinux.org/packages/${fetched_repo}/x86_64/${pkg_name}/"
-}
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t == "tr":
+            self._in_tr = True
+            self._th_buf = []
+            self._td_buf = []
+        elif self._in_tr and t == "th":
+            self._in_th = True
+        elif self._in_tr and t == "td":
+            self._in_td = True
 
-_mark_run_staged_pack() {
-    local pack_name="${1:-$PACK_NAME}"
-    local start_idx="${2:-$START_LINE}"
-    local max_count="${3:-$MAX_REPOS}"
+        if t in ("h2", "h3", "h4"):
+            self._in_heading = True
+            self._heading_buf = []
 
-    local repo_root list_file repo_label processed clean_pkg raw_line
-    repo_root="$(_mark_detect_repo_root)"
-    list_file="$(_mark_resolve_pack_list_file "$repo_root" "$pack_name")"
-    repo_label="${REPO_LABEL:-$(basename "$list_file" .txt)}"
+        if self._active_dep_key is not None and t == "li":
+            self._in_li = True
+            self._li_buf = []
 
-    if [[ ! -f "$list_file" ]]; then
-        echo "Error: staged pack file not found: '$list_file' (checked staged/arch/*.txt)" >&2
-        exit 1
-    fi
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if self._in_th and t == "th":
+            self._in_th = False
+        elif self._in_td and t == "td":
+            self._in_td = False
+        elif self._in_tr and t == "tr":
+            key = clean_html_text("".join(self._th_buf)).rstrip(":").lower()
+            val = clean_html_text("".join(self._td_buf))
+            if key and key not in self.meta_map:
+                self.meta_map[key] = val
+            self._in_tr = False
 
-    mapfile -t lines < <(sed -n "${start_idx},\$p" "$list_file")
-    processed=0
+        if self._in_heading and t in ("h2", "h3", "h4"):
+            self._in_heading = False
+            matched = self._match_dep_key("".join(self._heading_buf))
+            self._active_dep_key = matched
+            self._heading_buf = []
 
-    for raw_line in "${lines[@]:-}"; do
-        clean_pkg="$(_mark_clean_pkg_name "$raw_line")"
-        [[ -z "$clean_pkg" || "$clean_pkg" == \#* ]] && continue
+        if self._active_dep_key is not None and self._in_li and t == "li":
+            item = clean_html_text("".join(self._li_buf))
+            if item and item not in self.dep_lists[self._active_dep_key]:
+                self.dep_lists[self._active_dep_key].append(item)
+            self._in_li = False
+            self._li_buf = []
 
-        if (( max_count > 0 && processed >= max_count )); then
-            echo "Reached MAX_REPOS (${max_count})."
+    def handle_data(self, data: str) -> None:
+        if self._in_th:
+            self._th_buf.append(data)
+        elif self._in_td:
+            self._td_buf.append(data)
+
+        if self._in_heading:
+            self._heading_buf.append(data)
+
+        if self._in_li:
+            self._li_buf.append(data)
+
+
+def fetch_arch_package_html(pkg_name: str, repo_label: str) -> tuple[str, str]:
+    candidates: list[str] = []
+    for r in (repo_label, "extra", "core", "multilib"):
+        if r and r not in candidates:
+            candidates.append(r)
+
+    for candidate_repo in candidates:
+        url = f"https://archlinux.org/packages/{candidate_repo}/x86_64/{pkg_name}/"
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "make-repo-mark/1.0"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw_html = resp.read().decode("utf-8", errors="replace")
+                if "Description:" in raw_html:
+                    return candidate_repo, raw_html
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+            continue
+
+    return "", ""
+
+
+def update_readme_for_pkg(
+    pkg_name: str,
+    repo_label: str,
+    readme_path: Path,
+    repo_root: Path,
+    rep_base_dir: Path,
+    target_org: str,
+    github_token: str,
+    repo_prefix: str,
+) -> bool:
+    pkg_name = clean_pkg_name(pkg_name)
+    if not pkg_name:
+        return False
+
+    if not readme_path.is_file():
+        print(f"Error: README file not found: '{readme_path}'", file=sys.stderr)
+        sys.exit(1)
+
+    if has_make_json(
+        pkg_name=pkg_name,
+        repo_label=repo_label,
+        readme_path=readme_path,
+        repo_root=repo_root,
+        rep_base_dir=rep_base_dir,
+        target_org=target_org,
+        github_token=github_token,
+        repo_prefix=repo_prefix,
+    ):
+        return False
+
+    fetched_repo, raw_html = fetch_arch_package_html(pkg_name, repo_label)
+    if not fetched_repo:
+        print(f"Warning: failed fetching Arch Linux package page for '{pkg_name}', skipping.", file=sys.stderr)
+        return False
+
+    parser = ArchPackageParser()
+    parser.feed(raw_html)
+    parser.close()
+
+    meta_map = parser.meta_map
+    dep_lists = parser.dep_lists
+
+    description = meta_map.get("description") or f"{fetched_repo} package {pkg_name}"
+    package_lead = f"Arch Linux `x86_64` package from `{fetched_repo}`"
+    architecture = meta_map.get("architecture") or "x86_64"
+    repository = fetched_repo
+    upstream = meta_map.get("upstream url") or "-"
+    licenses = meta_map.get("licenses") or "-"
+    maintainers = meta_map.get("maintainers") or "-"
+    package_size = meta_map.get("package size") or "-"
+    installed_size = meta_map.get("installed size") or "-"
+    last_build = meta_map.get("build date") or "-"
+    signature_date = meta_map.get("signature date") or "-"
+    last_updated = meta_map.get("last updated") or "-"
+
+    content = readme_path.read_text(encoding="utf-8")
+
+    content = content.replace("[PACKAGE_NAME]", pkg_name)
+    content = content.replace("[PACKAGE_LEAD]", package_lead)
+    content = content.replace("[PACKAGE_DESCRIPTION]", description)
+
+    meta_table = "\n".join([
+        "| Meta              | Description   |",
+        "|-------------------|---------------|",
+        f"| Architecture      | {architecture} |",
+        f"| Repository        | {repository} |",
+        f"| Upstream          | {upstream} |",
+        f"| License(s)        | {licenses} |",
+        f"| Maintainers       | {maintainers} |",
+        f"| Package Size      | {package_size} |",
+        f"| Installed Sise    | {installed_size} |",
+        f"| Last Buid         | {last_build} |",
+        f"| Signature Date    | {signature_date} |",
+        f"| Last Updated      | {last_updated} |",
+    ])
+
+    content = re.sub(
+        r"^[ \t]*\|[ \t]*Meta[ \t]*\|[ \t]*Description[ \t]*\|[^\n]*\n(?:[ \t]*\|[^\n]*\n?)*",
+        meta_table + "\n",
+        content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+
+    cols = ["deps", "makedeps", "optdeps", "checkdeps", "required_by"]
+    max_rows = max((len(dep_lists[c]) for c in cols), default=0)
+
+    dep_lines = [
+        "| Dependencies      | Make Dependencies   | Optional Dependencies | Check Dependencies  | Required By  |",
+        "|-------------------|---------------------|-----------------------| --------------------| -------------|",
+    ]
+    for idx in range(max_rows):
+        row_vals = [dep_lists[c][idx] if idx < len(dep_lists[c]) else "-" for c in cols]
+        dep_lines.append(
+            f"| {row_vals[0]} | {row_vals[1]} | {row_vals[2]} | {row_vals[3]} | {row_vals[4]} |"
+        )
+
+    dep_table = "\n".join(dep_lines)
+
+    content = re.sub(
+        r"^[ \t]*\|[ \t]*Dependencies[ \t]*\|[ \t]*Make Dependencies[ \t]*\|[^\n]*\n(?:[ \t]*\|[^\n]*\n?)*",
+        dep_table + "\n",
+        content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+
+    readme_path.write_text(content, encoding="utf-8")
+    print(
+        f"Updated {readme_path} for '{pkg_name}' ({max_rows} dep rows) "
+        f"from https://archlinux.org/packages/{fetched_repo}/x86_64/{pkg_name}/"
+    )
+    return True
+
+
+def commit_and_push_readme(readme_path: Path, pack_name: str, author_name: str, author_email: str) -> None:
+    check_git = run_git(["rev-parse", "--is-inside-work-tree"], cwd=readme_path.parent)
+    if check_git.returncode != 0:
+        return
+
+    diff_res = run_git(["diff", "--quiet", "--", str(readme_path)], cwd=readme_path.parent)
+    if diff_res.returncode == 0:
+        print(f"No changes detected in {readme_path}.")
+        return
+
+    run_git(["config", "user.name", author_name], cwd=readme_path.parent, check=True)
+    run_git(["config", "user.email", author_email], cwd=readme_path.parent, check=True)
+    run_git(["add", str(readme_path)], cwd=readme_path.parent, check=True)
+    run_git(["commit", "-q", "-m", f"docs: populate README from staged/{pack_name}.txt"], cwd=readme_path.parent, check=True)
+    run_git(["push", "-q"], cwd=readme_path.parent, check=True)
+    print(f"Committed and pushed changes to {readme_path}.")
+
+
+def main() -> None:
+    script_dir = Path(__file__).resolve().parent
+    repo_root = detect_repo_root(script_dir)
+
+    ws_root = Path(os.environ.get("TMPDIR", "/tmp")) / "pool-repo-workspace"
+    rep_base_dir = Path(os.environ.get("rep_base_dir", str(ws_root / "repos")))
+
+    pack_name = os.environ.get("PACK_NAME", "extra").strip() or "extra"
+    start_line = int(os.environ.get("START_LINE", "1") or "1")
+    max_repos = int(os.environ.get("MAX_REPOS", "0") or "0")
+    readme_file = Path(os.environ.get("README_FILE", "README.md"))
+    commit_changes = os.environ.get("COMMIT_CHANGES", "false").strip().lower() == "true"
+    sleep_sec = float(os.environ.get("SLEEP_SEC", "1") or "1")
+
+    target_org = (
+        os.environ.get("github_orgs_names", "").strip()
+        or os.environ.get("github_repo_owner", "").strip()
+        or os.environ.get("GH_ORG", "").strip()
+        or detect_default_org(repo_root)
+    )
+    github_token = (
+        os.environ.get("github_repo_token", "").strip()
+        or os.environ.get("GH_TOKEN", "").strip()
+    )
+    repo_prefix = (
+        os.environ.get("repo_name_prefixs", "").strip()
+        or os.environ.get("REPO_PREFIX", "").strip()
+    )
+
+    author_name = os.environ.get("GIT_AUTHOR_NAME", "Al Muhdil Karim").strip()
+    author_email = os.environ.get("GIT_AUTHOR_EMAIL", "null@yuros.org").strip()
+
+    if len(sys.argv) >= 2 and sys.argv[1].strip():
+        single_pkg = sys.argv[1].strip()
+        single_repo = sys.argv[2].strip() if len(sys.argv) >= 3 and sys.argv[2].strip() else pack_name
+        update_readme_for_pkg(
+            pkg_name=single_pkg,
+            repo_label=single_repo,
+            readme_path=readme_file,
+            repo_root=repo_root,
+            rep_base_dir=rep_base_dir,
+            target_org=target_org,
+            github_token=github_token,
+            repo_prefix=repo_prefix,
+        )
+        if commit_changes:
+            commit_and_push_readme(readme_file, single_repo, author_name, author_email)
+        return
+
+    list_file = resolve_pack_list_file(repo_root, pack_name)
+    repo_label = os.environ.get("REPO_LABEL", list_file.stem).strip() or list_file.stem
+
+    if not list_file.is_file():
+        print(f"Error: staged pack file not found: '{list_file}' (checked staged/arch/*.txt)", file=sys.stderr)
+        sys.exit(1)
+
+    raw_lines = list_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    sliced_lines = raw_lines[max(start_line - 1, 0):]
+
+    processed = 0
+    for raw_line in sliced_lines:
+        clean_pkg = clean_pkg_name(raw_line)
+        if not clean_pkg or clean_pkg.startswith("#"):
+            continue
+
+        if max_repos > 0 and processed >= max_repos:
+            print(f"Reached MAX_REPOS ({max_repos}).")
             break
-        fi
 
-        _mark_readme_for_pkg "$clean_pkg" "$repo_label"
-        processed=$((processed + 1))
+        update_readme_for_pkg(
+            pkg_name=clean_pkg,
+            repo_label=repo_label,
+            readme_path=readme_file,
+            repo_root=repo_root,
+            rep_base_dir=rep_base_dir,
+            target_org=target_org,
+            github_token=github_token,
+            repo_prefix=repo_prefix,
+        )
+        processed += 1
 
-        if (( SLEEP_SEC > 0 )); then
-            sleep "$SLEEP_SEC"
-        fi
-    done
+        if sleep_sec > 0:
+            time.sleep(sleep_sec)
 
-    echo "Completed README batch: processed ${processed} packages from ${list_file}."
+    print(f"Completed README batch: processed {processed} packages from {list_file}.")
 
-    if [[ "$COMMIT_CHANGES" == "true" ]] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-        if ! git diff --quiet -- "$README_FILE"; then
-            git config user.name "$GIT_AUTHOR_NAME"
-            git config user.email "$GIT_AUTHOR_EMAIL"
-            git add "$README_FILE"
-            git commit -q -m "docs: populate README from staged/${pack_name}.txt"
-            git push -q
-            echo "Committed and pushed changes to ${README_FILE}."
-        else
-            echo "No changes detected in ${README_FILE}."
-        fi
-    fi
-}
+    if commit_changes:
+        commit_and_push_readme(readme_file, pack_name, author_name, author_email)
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-    if [[ -n "${1:-}" ]]; then
-        _mark_readme_for_pkg "$1" "${2:-$PACK_NAME}"
-    else
-        _mark_run_staged_pack "$PACK_NAME" "$START_LINE" "$MAX_REPOS"
-    fi
-fi
+
+if __name__ == "__main__":
+    main()

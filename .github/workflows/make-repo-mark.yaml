@@ -34,7 +34,7 @@ on:
       commit_changes:
         description: "Commit and push README changes?"
         required: false
-        default: "false"
+        default: "true"
         type: choice
         options:
           - "true"
@@ -50,12 +50,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install required utilities
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends curl gawk sed grep coreutils ca-certificates
-
       - name: Populate README from staged packages
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
@@ -67,5 +61,4 @@ jobs:
           COMMIT_CHANGES: ${{ inputs.commit_changes || 'false' }}
         run: |
           set -euo pipefail
-          chmod +x engine/repo/make-repo-mark.sh
-          ./engine/repo/make-repo-mark.sh
+          python3 engine/repo/make-repo-mark.py
