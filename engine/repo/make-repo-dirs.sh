@@ -34,9 +34,14 @@ repo_sleep_sec="${repo_sleep_sec:-${SLEEP_SEC:-2}}"
 bots_token="${bots_token:-${BOTS_TOKEN:-${TELEGRAM_BOT_TOKEN:-}}}"
 team_chats="${team_chats:-${TEAM_CHATS:-${TELEGRAM_CHAT_ID:-}}}"
 
-repo_notif_log="${repo_notif_log:-${ws_root}/telegram-repo-events.log}"
-mkdir -p "$(dirname "$repo_notif_log")"
-: > "$repo_notif_log"
+repo_stats_dir="${repo_stats_dir:-${ws_root}/repo-report}"
+mkdir -p "$repo_stats_dir"
+repo_success_log="${repo_stats_dir}/success.log"
+repo_duplicate_log="${repo_stats_dir}/duplicate.log"
+repo_error_log="${repo_stats_dir}/error.log"
+: > "$repo_success_log"
+: > "$repo_duplicate_log"
+: > "$repo_error_log"
 
 _repo_trim_val() {
     local raw_in="${1:-}"
@@ -48,64 +53,63 @@ _repo_trim_val() {
 bots_token="$(_repo_trim_val "$bots_token")"
 team_chats="$(_repo_trim_val "$team_chats")"
 
-_repo_record_notif() {
-    local event_type="${1:-INFO}"
-    local org_name="${2:--}"
-    local repo_name="${3:-unknown}"
-    local detail="${4:-}"
+_repo_record_success() {
+    local pkg_label="${1:-unknown}"
+    printf '%s\n' "$pkg_label" >> "$repo_success_log"
+}
 
-    local line_entry
-    line_entry="[${event_type}] ${org_name}/${repo_name}"
-    if [[ -n "$detail" ]]; then
-        line_entry="${line_entry} - ${detail}"
+_repo_record_duplicate() {
+    local pkg_label="${1:-unknown}"
+    printf '%s\n' "$pkg_label" >> "$repo_duplicate_log"
+}
+
+_repo_record_error() {
+    local pkg_label="${1:-unknown}"
+    printf '%s\n' "$pkg_label" >> "$repo_error_log"
+}
+
+_repo_format_numbered_list() {
+    local log_file="$1"
+    if [[ ! -s "$log_file" ]]; then
+        printf '(none)'
+        return 0
     fi
-
-    printf '%s\n' "$line_entry" >> "$repo_notif_log"
+    nl -w1 -s'. ' "$log_file"
 }
 
-_repo_notify_duplicate() {
-    local org_name="$1"
-    local repo_name="$2"
-    local detail="${3:-Repository already exists (HTTP 422)}"
+_repo_send_summary_telegram() {
+    local success_cnt duplicate_cnt error_cnt dup_list err_list report_msg
 
-    echo "Warning: duplicate repo ${org_name}/${repo_name} (${detail})" >&2
-    _repo_record_notif "DUPLICATE REPO" "$org_name" "$repo_name" "$detail"
-}
+    success_cnt="$(wc -l < "$repo_success_log" | xargs)"
+    duplicate_cnt="$(wc -l < "$repo_duplicate_log" | xargs)"
+    error_cnt="$(wc -l < "$repo_error_log" | xargs)"
 
-_repo_notify_create_failed() {
-    local org_name="$1"
-    local repo_name="$2"
-    local detail="${3:-Failed creating repository}"
-
-    echo "Error: failed creating repo ${org_name}/${repo_name} (${detail})" >&2
-    _repo_record_notif "REPO CREATE FAILED" "$org_name" "$repo_name" "$detail"
-}
-
-_repo_flush_telegram() {
-    local header_label="${1:-make-repo-dirs}"
-
-    if [[ ! -s "$repo_notif_log" ]]; then
+    if (( success_cnt == 0 && duplicate_cnt == 0 && error_cnt == 0 )); then
         return 0
     fi
 
-    local total_items shown_items extra_count body_text payload_text
-    total_items="$(wc -l < "$repo_notif_log" | xargs)"
-    shown_items="$(head -n 30 "$repo_notif_log")"
-    body_text="$shown_items"
+    dup_list="$(_repo_format_numbered_list "$repo_duplicate_log")"
+    err_list="$(_repo_format_numbered_list "$repo_error_log")"
 
-    if (( total_items > 30 )); then
-        extra_count=$((total_items - 30))
-        body_text="${body_text}
-...and ${extra_count} more"
-    fi
+    report_msg=$(cat <<EOF
+PACKAGE MANINTENER REPORT
+event: Create Repositoy
+success : ${success_cnt}
+duplicate : ${duplicate_cnt}
+error: ${error_cnt}
 
-    payload_text="$(printf '%s (total: %s)\n%s' "$header_label" "$total_items" "$body_text" | cut -c 1-4000)"
+List Of Duplicate Package:
+${dup_list}
+
+List Of Error Package
+${err_list}
+EOF
+)
+
+    report_msg="$(printf '%s' "$report_msg" | cut -c 1-4000)"
 
     if declare -f send_tele_sign >/dev/null 2>&1; then
-        send_tele_sign "$payload_text" && {
-            : > "$repo_notif_log"
-            return 0
-        }
+        send_tele_sign "$report_msg" && return 0
     fi
 
     if [[ -z "$bots_token" || -z "$team_chats" ]]; then
@@ -119,10 +123,8 @@ _repo_flush_telegram() {
     curl -fsS --max-time 15 \
         -X POST "https://api.telegram.org/bot${bots_token}/sendMessage" \
         --data-urlencode "chat_id=${team_chats}" \
-        --data-urlencode "text=${payload_text}" \
+        --data-urlencode "text=${report_msg}" \
         --data-urlencode "disable_web_page_preview=true" >/dev/null 2>&1 || true
-
-    : > "$repo_notif_log"
 }
 
 _repo_wait_interval() {
@@ -316,6 +318,7 @@ _repo_create_on_github_org_curl() {
     local org_name="$1"
     local repo_name="$2"
     local description="$3"
+    local pkg_label="${4:-$repo_name}"
 
     _repo_require_curl
 
@@ -347,39 +350,29 @@ _repo_create_on_github_org_curl() {
                 return 0
                 ;;
             422)
-                local dup_body
-                dup_body="$(cat "$response_file" 2>/dev/null || true)"
                 rm -f "$response_file" "$header_file"
                 echo "GitHub org repo already exists (422): ${org_name}/${repo_name}"
-                _repo_notify_duplicate "$org_name" "$repo_name" "HTTP 422 - ${dup_body:-repository already exists}"
-                return 1
+                _repo_record_duplicate "$pkg_label"
+                return 2
                 ;;
             429|403|500|502|503|504|000)
                 retry_after=$(awk -F': ' 'tolower($1)=="retry-after"{gsub(/\r/,"");print $2}' "$header_file" | tail -n1)
-                local err_snippet
-                err_snippet="$(cat "$response_file" 2>/dev/null || true)"
                 rm -f "$response_file" "$header_file"
                 local wait_sec="${retry_after:-$((attempt * 5))}"
                 echo "Rate/server limit ($status_code) for ${org_name}/${repo_name}; sleeping ${wait_sec}s (attempt ${attempt}/${max_attempts})" >&2
-                if (( attempt == max_attempts )); then
-                    _repo_notify_create_failed "$org_name" "$repo_name" "HTTP ${status_code} after ${max_attempts} attempts: ${err_snippet}"
-                fi
                 _repo_wait_interval "$wait_sec"
                 attempt=$((attempt + 1))
                 ;;
             *)
-                local err_body
-                err_body="$(cat "$response_file" 2>/dev/null || true)"
-                rm -f "$response_file" "$header_file"
                 echo "Failed creating ${org_name}/${repo_name} (HTTP ${status_code}):" >&2
-                printf '%s\n' "$err_body" >&2
-                _repo_notify_create_failed "$org_name" "$repo_name" "HTTP ${status_code}: ${err_body}"
+                cat "$response_file" >&2
+                rm -f "$response_file" "$header_file"
                 return 1
                 ;;
         esac
     done
 
-    _repo_notify_create_failed "$org_name" "$repo_name" "Exceeded max retries (${max_attempts})"
+    echo "Exceeded max retries creating ${org_name}/${repo_name}" >&2
     return 1
 }
 
@@ -413,20 +406,20 @@ repo_make_one() {
     local target_org="${github_orgs_names:-${github_repo_owner:-$(_repo_detect_default_org || true)}}"
     if [[ -z "$target_org" ]]; then
         echo "Error: target GitHub organization is empty." >&2
-        _repo_notify_create_failed "-" "${raw_pkg:-unknown}" "Target GitHub organization is empty"
+        _repo_record_error "${raw_pkg:-unknown}"
         return 1
     fi
 
     if [[ -z "${github_repo_token:-}" ]]; then
         echo "Error: github_repo_token (ORGZ_TOKEN) is required to create organization repositories." >&2
-        _repo_notify_create_failed "$target_org" "${raw_pkg:-unknown}" "github_repo_token (ORGZ_TOKEN) is empty"
+        _repo_record_error "${raw_pkg:-unknown}"
         return 1
     fi
 
     raw_pkg="$(_repo_clean_pkg_name "$raw_pkg")"
     if [[ -z "$raw_pkg" ]]; then
         echo "Error: package name is required." >&2
-        _repo_notify_create_failed "$target_org" "unknown" "Package name is empty"
+        _repo_record_error "unknown"
         return 1
     fi
 
@@ -438,7 +431,10 @@ repo_make_one() {
     fi
 
     local template_src
-    template_src="$(_repo_prepare_template)"
+    if ! template_src="$(_repo_prepare_template)"; then
+        _repo_record_error "$raw_pkg"
+        return 1
+    fi
 
     rm -rf "$dest_dir"
     mkdir -p "$(dirname "$dest_dir")"
@@ -478,11 +474,26 @@ repo_make_one() {
     local repo_desc
     repo_desc="$(_repo_fetch_arch_desc "$raw_pkg" "$repo_label")"
 
-    if _repo_create_on_github_org_curl "$target_org" "$org_repo_name" "$repo_desc" \
-        && _repo_push_to_github_org "$target_org" "$dest_dir" "$org_repo_name"; then
+    local create_rc=0
+    _repo_create_on_github_org_curl "$target_org" "$org_repo_name" "$repo_desc" "$raw_pkg" || create_rc=$?
+
+    if (( create_rc == 2 )); then
         rm -rf "$dest_dir"
+        return 2
+    fi
+
+    if (( create_rc != 0 )); then
+        rm -rf "$dest_dir"
+        _repo_record_error "$raw_pkg"
+        return 1
+    fi
+
+    if _repo_push_to_github_org "$target_org" "$dest_dir" "$org_repo_name"; then
+        rm -rf "$dest_dir"
+        _repo_record_success "$raw_pkg"
     else
         rm -rf "$dest_dir"
+        _repo_record_error "$raw_pkg"
         return 1
     fi
 
@@ -507,8 +518,8 @@ repo_run_pack() {
 
     if [[ ! -f "$list_file" ]]; then
         echo "Error: pack list file not found: '$list_file' (checked staged/arch/*.txt)" >&2
-        _repo_notify_create_failed "${github_orgs_names:-'-'}" "$pack_name" "Pack list file not found: '$list_file'"
-        _repo_flush_telegram "make-repo-dirs (${pack_name})"
+        _repo_record_error "$pack_name"
+        _repo_send_summary_telegram
         return 1
     fi
 
@@ -538,13 +549,13 @@ repo_run_pack() {
     done < "$list_file"
 
     echo "Completed: processed ${processed} packages (${repo_label}) from ${list_file}."
-    _repo_flush_telegram "make-repo-dirs (${repo_label})"
+    _repo_send_summary_telegram
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     if [[ -n "${1:-}" ]]; then
-        repo_make_one "$1" "${2:-extra}" "${3:-}"
-        _repo_flush_telegram "make-repo-dirs (${2:-extra})"
+        repo_make_one "$1" "${2:-extra}" "${3:-}" || true
+        _repo_send_summary_telegram
     else
         repo_run_pack "${PACK_NAME:-extra}" "${START_LINE:-1}" "${MAX_REPOS:-0}" "${repo_sleep_sec:-2}"
     fi
