@@ -34,6 +34,10 @@ repo_sleep_sec="${repo_sleep_sec:-${SLEEP_SEC:-2}}"
 bots_token="${bots_token:-${BOTS_TOKEN:-${TELEGRAM_BOT_TOKEN:-}}}"
 team_chats="${team_chats:-${TEAM_CHATS:-${TELEGRAM_CHAT_ID:-}}}"
 
+repo_notif_log="${repo_notif_log:-${ws_root}/telegram-repo-events.log}"
+mkdir -p "$(dirname "$repo_notif_log")"
+: > "$repo_notif_log"
+
 _repo_trim_val() {
     local raw_in="${1:-}"
     raw_in="${raw_in//$'\r'/}"
@@ -44,14 +48,64 @@ _repo_trim_val() {
 bots_token="$(_repo_trim_val "$bots_token")"
 team_chats="$(_repo_trim_val "$team_chats")"
 
-_repo_send_telegram() {
+_repo_record_notif() {
     local event_type="${1:-INFO}"
-    local msg_text="${2:-}"
+    local org_name="${2:--}"
+    local repo_name="${3:-unknown}"
+    local detail="${4:-}"
 
-    [[ -z "$msg_text" ]] && return 0
+    local line_entry
+    line_entry="[${event_type}] ${org_name}/${repo_name}"
+    if [[ -n "$detail" ]]; then
+        line_entry="${line_entry} - ${detail}"
+    fi
+
+    printf '%s\n' "$line_entry" >> "$repo_notif_log"
+}
+
+_repo_notify_duplicate() {
+    local org_name="$1"
+    local repo_name="$2"
+    local detail="${3:-Repository already exists (HTTP 422)}"
+
+    echo "Warning: duplicate repo ${org_name}/${repo_name} (${detail})" >&2
+    _repo_record_notif "DUPLICATE REPO" "$org_name" "$repo_name" "$detail"
+}
+
+_repo_notify_create_failed() {
+    local org_name="$1"
+    local repo_name="$2"
+    local detail="${3:-Failed creating repository}"
+
+    echo "Error: failed creating repo ${org_name}/${repo_name} (${detail})" >&2
+    _repo_record_notif "REPO CREATE FAILED" "$org_name" "$repo_name" "$detail"
+}
+
+_repo_flush_telegram() {
+    local header_label="${1:-make-repo-dirs}"
+
+    if [[ ! -s "$repo_notif_log" ]]; then
+        return 0
+    fi
+
+    local total_items shown_items extra_count body_text payload_text
+    total_items="$(wc -l < "$repo_notif_log" | xargs)"
+    shown_items="$(head -n 30 "$repo_notif_log")"
+    body_text="$shown_items"
+
+    if (( total_items > 30 )); then
+        extra_count=$((total_items - 30))
+        body_text="${body_text}
+...and ${extra_count} more"
+    fi
+
+    payload_text="$(printf '%s (total: %s)\n%s' "$header_label" "$total_items" "$body_text" | cut -c 1-4000)"
 
     if declare -f send_tele_sign >/dev/null 2>&1; then
-        send_tele_sign "[${event_type}] ${msg_text}" && return 0
+        send_tele_sign "$payload_text" && {
+            : > "$repo_notif_log"
+            return 0
+        }
     fi
 
     if [[ -z "$bots_token" || -z "$team_chats" ]]; then
@@ -62,36 +116,13 @@ _repo_send_telegram() {
         return 0
     fi
 
-    local payload_text
-    payload_text="$(printf '[%s] Repo Manager\n%s' "$event_type" "$msg_text" | cut -c 1-4000)"
-
     curl -fsS --max-time 15 \
         -X POST "https://api.telegram.org/bot${bots_token}/sendMessage" \
         --data-urlencode "chat_id=${team_chats}" \
         --data-urlencode "text=${payload_text}" \
         --data-urlencode "disable_web_page_preview=true" >/dev/null 2>&1 || true
-}
 
-_repo_notify_duplicate() {
-    local org_name="$1"
-    local repo_name="$2"
-    local detail="${3:-Repository already exists (HTTP 422)}"
-
-    echo "Warning: duplicate repo ${org_name}/${repo_name} (${detail})" >&2
-    _repo_send_telegram "DUPLICATE REPO" "Org: ${org_name}
-Repo: ${repo_name}
-Reason: ${detail}"
-}
-
-_repo_notify_create_failed() {
-    local org_name="$1"
-    local repo_name="$2"
-    local detail="${3:-Failed creating repository}"
-
-    echo "Error: failed creating repo ${org_name}/${repo_name} (${detail})" >&2
-    _repo_send_telegram "REPO CREATE FAILED" "Org: ${org_name}
-Repo: ${repo_name}
-Reason: ${detail}"
+    : > "$repo_notif_log"
 }
 
 _repo_wait_interval() {
@@ -477,6 +508,7 @@ repo_run_pack() {
     if [[ ! -f "$list_file" ]]; then
         echo "Error: pack list file not found: '$list_file' (checked staged/arch/*.txt)" >&2
         _repo_notify_create_failed "${github_orgs_names:-'-'}" "$pack_name" "Pack list file not found: '$list_file'"
+        _repo_flush_telegram "make-repo-dirs (${pack_name})"
         return 1
     fi
 
@@ -506,11 +538,13 @@ repo_run_pack() {
     done < "$list_file"
 
     echo "Completed: processed ${processed} packages (${repo_label}) from ${list_file}."
+    _repo_flush_telegram "make-repo-dirs (${repo_label})"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     if [[ -n "${1:-}" ]]; then
         repo_make_one "$1" "${2:-extra}" "${3:-}"
+        _repo_flush_telegram "make-repo-dirs (${2:-extra})"
     else
         repo_run_pack "${PACK_NAME:-extra}" "${START_LINE:-1}" "${MAX_REPOS:-0}" "${repo_sleep_sec:-2}"
     fi
