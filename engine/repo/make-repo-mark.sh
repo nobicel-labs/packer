@@ -168,41 +168,74 @@ _mark_extract_dep_section() {
 
     : > "$out_file"
 
-    awk -v prefix="$heading_prefix" '
-        BEGIN {
-            IGNORECASE = 1
-            in_sec = 0
-            in_ul = 0
-        }
-        /<h[234][^>]*>/ {
-            line = $0
-            gsub(/<[^>]+>/, "", line)
-            gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
-            if (index(tolower(line), tolower(prefix)) == 1) {
-                in_sec = 1
+    tr '\n' ' ' < "$html_file" \
+        | sed -E 's/>/>\n/g' \
+        | awk -v prefix="$heading_prefix" '
+            BEGIN {
+                IGNORECASE = 1
+                in_sec = 0
+                in_ul = 0
+                in_li = 0
+                in_heading = 0
+                buf = ""
+                h_buf = ""
+            }
+            /^<h[234][^>]*>/ {
+                if (in_sec == 1 && in_ul == 1) {
+                    exit
+                }
+                in_heading = 1
+                h_buf = ""
                 next
-            } else if (in_sec == 1 && in_ul == 0) {
+            }
+            in_heading == 1 {
+                if ($0 ~ /^<\/h[234]>/) {
+                    in_heading = 0
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", h_buf)
+                    if (index(tolower(h_buf), tolower(prefix)) == 1) {
+                        in_sec = 1
+                    } else if (in_sec == 1) {
+                        exit
+                    }
+                    h_buf = ""
+                    next
+                }
+                if ($0 !~ /^</) {
+                    h_buf = h_buf " " $0
+                }
+                next
+            }
+            in_sec == 1 && /^<ul[^>]*>/ {
+                in_ul = 1
+                next
+            }
+            in_sec == 1 && in_ul == 1 && /^<li[^>]*>/ {
+                in_li = 1
+                buf = ""
+                next
+            }
+            in_sec == 1 && in_ul == 1 && in_li == 1 {
+                if ($0 ~ /^<\/li>/) {
+                    in_li = 0
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", buf)
+                    gsub(/[[:space:]]+/, " ", buf)
+                    if (buf != "") {
+                        print buf
+                    }
+                    buf = ""
+                    next
+                }
+                if ($0 !~ /^</) {
+                    buf = buf " " $0
+                }
+                next
+            }
+            in_sec == 1 && in_ul == 1 && /^<\/ul>/ {
                 exit
             }
-        }
-        in_sec == 1 && /<ul[^>]*>/ {
-            in_ul = 1
-        }
-        in_sec == 1 && in_ul == 1 {
-            print $0
-        }
-        in_sec == 1 && in_ul == 1 && /<\/ul>/ {
-            exit
-        }
-    ' "$html_file" \
-    | tr '\n' ' ' \
-    | grep -oE '<li[^>]*>.*?</li>' \
-    | while IFS= read -r li_html; do
-        item="$(printf '%s' "$li_html" | _mark_strip_tags_and_unescape)"
-        if [[ -n "$item" ]] && ! grep -qxF -- "$item" "$out_file" 2>/dev/null; then
-            printf '%s\n' "$item" >> "$out_file"
-        fi
-    done || true
+        ' \
+        | sed -E 's/&amp;/\&/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g; s/&nbsp;/ /g' \
+        | awk '!seen[$0]++' > "$out_file"
 }
 
 _mark_escape_sed_repl() {
@@ -225,9 +258,20 @@ _mark_readme_for_pkg() {
         return 0
     fi
 
-    local tmp_html=""
+    local tmp_html="" f_deps="" f_makedeps="" f_optdeps="" f_checkdeps="" f_reqby=""
+    local meta_file="" dep_file="" out_file=""
+
     tmp_html="$(mktemp)"
-    trap '[[ -n "${tmp_html:-}" ]] && rm -f -- "$tmp_html"' RETURN
+    f_deps="$(mktemp)"
+    f_makedeps="$(mktemp)"
+    f_optdeps="$(mktemp)"
+    f_checkdeps="$(mktemp)"
+    f_reqby="$(mktemp)"
+    meta_file="$(mktemp)"
+    dep_file="$(mktemp)"
+    out_file="$(mktemp)"
+
+    trap 'rm -f -- "${tmp_html:-}" "${f_deps:-}" "${f_makedeps:-}" "${f_optdeps:-}" "${f_checkdeps:-}" "${f_reqby:-}" "${meta_file:-}" "${dep_file:-}" "${out_file:-}"' RETURN
 
     local fetched_repo=""
     local candidate_repo url
@@ -263,21 +307,13 @@ _mark_readme_for_pkg() {
     signature_date="$(_mark_extract_meta_field "$tmp_html" "Signature Date:" "-")"
     last_updated="$(_mark_extract_meta_field "$tmp_html" "Last Updated:" "-")"
 
-    local f_deps f_makedeps f_optdeps f_checkdeps f_reqby
-    f_deps="$(mktemp)"
-    f_makedeps="$(mktemp)"
-    f_optdeps="$(mktemp)"
-    f_checkdeps="$(mktemp)"
-    f_reqby="$(mktemp)"
-    trap '[[ -n "${tmp_html:-}" ]] && rm -f -- "$tmp_html" "$f_deps" "$f_makedeps" "$f_optdeps" "$f_checkdeps" "$f_reqby"' RETURN
-
     _mark_extract_dep_section "$tmp_html" "Dependencies (" "$f_deps"
     _mark_extract_dep_section "$tmp_html" "Make Dependencies (" "$f_makedeps"
     _mark_extract_dep_section "$tmp_html" "Optional Dependencies (" "$f_optdeps"
     _mark_extract_dep_section "$tmp_html" "Check Dependencies (" "$f_checkdeps"
     _mark_extract_dep_section "$tmp_html" "Required By (" "$f_reqby"
 
-    local c_deps c_makedeps c_optdeps c_checkdeps c_reqby max_rows
+    local c_deps c_makedeps c_optdeps c_checkdeps c_reqby max_rows cnt
     c_deps="$(wc -l < "$f_deps")"
     c_makedeps="$(wc -l < "$f_makedeps")"
     c_optdeps="$(wc -l < "$f_optdeps")"
@@ -290,12 +326,6 @@ _mark_readme_for_pkg() {
             max_rows="$cnt"
         fi
     done
-
-    local meta_file dep_file out_file
-    meta_file="$(mktemp)"
-    dep_file="$(mktemp)"
-    out_file="$(mktemp)"
-    trap '[[ -n "${tmp_html:-}" ]] && rm -f -- "$tmp_html" "$f_deps" "$f_makedeps" "$f_optdeps" "$f_checkdeps" "$f_reqby" "$meta_file" "$dep_file" "$out_file"' RETURN
 
     cat > "$meta_file" <<EOF
 | Meta              | Description   |
@@ -312,6 +342,7 @@ _mark_readme_for_pkg() {
 | Last Updated      | ${last_updated} |
 EOF
 
+    local i v1 v2 v3 v4 v5
     {
         echo "| Dependencies      | Make Dependencies   | Optional Dependencies | Check Dependencies  | Required By  |"
         echo "|-------------------|---------------------|-----------------------| --------------------| -------------|"
@@ -355,22 +386,22 @@ EOF
             in_meta = 0
             in_dep = 0
         }
-        /^\| Meta[[:space:]]+\| Description[[:space:]]+\|/ {
+        /^\|[[:space:]]*Meta[[:space:]]*\|[[:space:]]*Description[[:space:]]*\|/ {
             print meta_block
             in_meta = 1
             next
         }
         in_meta == 1 {
-            if ($0 ~ /^\|/) next
+            if ($0 ~ /^[[:space:]]*\|/) next
             in_meta = 0
         }
-        /^\| Dependencies[[:space:]]+\| Make Dependencies[[:space:]]+\|/ {
+        /^\|[[:space:]]*Dependencies[[:space:]]*\|[[:space:]]*Make Dependencies[[:space:]]*\|/ {
             print dep_block
             in_dep = 1
             next
         }
         in_dep == 1 {
-            if ($0 ~ /^\|/) next
+            if ($0 ~ /^[[:space:]]*\|/) next
             in_dep = 0
         }
         {
@@ -386,7 +417,7 @@ _mark_run_staged_pack() {
     local start_idx="${2:-$START_LINE}"
     local max_count="${3:-$MAX_REPOS}"
 
-    local repo_root list_file repo_label processed clean_pkg
+    local repo_root list_file repo_label processed clean_pkg raw_line
     repo_root="$(_mark_detect_repo_root)"
     list_file="$(_mark_resolve_pack_list_file "$repo_root" "$pack_name")"
     repo_label="${REPO_LABEL:-$(basename "$list_file" .txt)}"
