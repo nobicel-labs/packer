@@ -33,6 +33,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+
+      - name: Checkout package lists
+        uses: actions/download-artifact@v4
+        with:
+          name: pool-pack
+          path: .git/pack
+
       - name: Run pool batch script
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
