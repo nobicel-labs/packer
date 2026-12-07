@@ -341,7 +341,7 @@ def search_ddg_image_urls(query: str, limit: int = 5) -> list[str]:
 def fetch_package_image(pkg_name: str, description: str, pkg_repo_dir: Path) -> str:
     queries = [
         f"{pkg_name} {description}".strip(),
-        f"{pkg_name} linux package",
+        f"{pkg_name} linux package binary",
         f"{pkg_name} linux package logo",
         f"{pkg_name} screenshot",
         f"{pkg_name} logo",
