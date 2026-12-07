@@ -1,0 +1,98 @@
+name: Pool Pack list
+
+on:
+  workflow_dispatch:
+    inputs:
+      sync_db:
+        description: "Sync database pacman (yes/no)?"
+        required: false
+        default: "yes"
+        type: choice
+        options:
+          - "yes"
+          - "no"
+      commit_changes:
+        description: "Commit dan push hasil staged/arch ke repository?"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+  push:
+    branches: [main]
+    paths:
+      - engine/pack/pack-pool-name.sh
+      - .github/workflows/pack-pool-name.yml
+
+permissions:
+  contents: write
+
+jobs:
+  pool-pack:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Mark workspace safe for git
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global pager.branch false
+          git config --global pager.diff false
+          git config --global pager.log false
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Dump Arch package lists to staged/arch
+        shell: bash
+        env:
+          SYNC_DB: ${{ inputs.sync_db || 'yes' }}
+          TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
+          TELE_GROUP: ${{ secrets.ROOT_CHATS }}
+        run: |
+          set -euo pipefail
+          pacman-key --init
+          pacman-key --populate archlinux
+
+          if [[ -f engine/help/send-tele-sign.sh ]]; then
+            source engine/help/send-tele-sign.sh
+          fi
+
+          source engine/pack/pack-pool-name.sh
+          export PACK_DIR="${GITHUB_WORKSPACE}/staged/arch"
+
+          pack_pool_getall "${PACK_DIR}/core.txt" "${PACK_DIR}/extra.txt" "${PACK_DIR}/cover.txt" "${SYNC_DB}"
+          ls -lh "${PACK_DIR}"
+
+          if declare -f send_tele >/dev/null 2>&1; then
+            message=$(printf "PACK POOL NAME READY (staged/arch)\n\ncore.txt: %s\nextra.txt: %s\ncover.txt: %s\nBranch: %s\nRun ID: %s\n" \
+              "$(wc -l < "${PACK_DIR}/core.txt")" \
+              "$(wc -l < "${PACK_DIR}/extra.txt")" \
+              "$(wc -l < "${PACK_DIR}/cover.txt")" \
+              "${GITHUB_REF_NAME}" \
+              "${GITHUB_RUN_ID}")
+            send_tele "$message"
+          fi
+
+      - name: Commit and push staged/arch
+        if: ${{ inputs.commit_changes != 'false' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add staged/arch
+
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan pada staged/arch."
+            exit 0
+          fi
+
+          git config user.name "Al Muhdil Karim"
+          git config user.email "null@yuros.org"
+          git commit -m "chore(staged): update arch package lists"
+
+          target_branch="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+          git pull --rebase --autostash origin "$target_branch" || true
+          git push origin "HEAD:${target_branch}"
