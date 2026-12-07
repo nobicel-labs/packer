@@ -26,88 +26,16 @@ on:
         required: false
         default: "20"
         type: string
-      create_repos:
-        description: "Auto Create Repo"
-        required: false
-        default: "true"
-        type: choice
-        options:
-          - "true"
-          - "false"
-  push:
-    branches: [main]
-    paths:
-      - engine/pack/pack-pool-name.sh
-      - staged/arch/*.txt
 
 permissions:
   contents: read
 
 jobs:
-  pool:
-    runs-on: ubuntu-latest
-    container: archlinux:latest
-    steps:
-      - name: Install git in Arch container
-        shell: bash
-        run: |
-          set -euo pipefail
-          pacman -Syu --noconfirm --needed git
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Pool Package Names to staged/arch
-        shell: bash
-        env:
-          TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
-          TELE_GROUP: ${{ secrets.ROOT_CHATS }}
-        run: |
-          set -euo pipefail
-          pacman-key --init
-          pacman-key --populate archlinux
-          pacman -Sy --noconfirm
-
-          [[ -f engine/help/send-tele-sign.sh ]] && source engine/help/send-tele-sign.sh
-          source engine/pack/pack-pool-name.sh
-
-          export PACK_DIR="${GITHUB_WORKSPACE}/staged/arch"
-          pack_pool_getall "${PACK_DIR}/core.txt" "${PACK_DIR}/extra.txt" "${PACK_DIR}/cover.txt" "no"
-          ls -lh "${PACK_DIR}"
-
-          if declare -f send_tele >/dev/null 2>&1; then
-            message=$(printf "POOL PACKAGE NAMES READY (staged/arch)\n\ncore.txt: %s\nextra.txt: %s\ncover.txt: %s\nBranch: %s\nRun ID: %s\n" \
-              "$(wc -l < "${PACK_DIR}/core.txt")" \
-              "$(wc -l < "${PACK_DIR}/extra.txt")" \
-              "$(wc -l < "${PACK_DIR}/cover.txt")" \
-              "${GITHUB_REF_NAME}" \
-              "${GITHUB_RUN_ID}")
-
-            send_tele "$message"
-          fi
-
-      - name: Upload staged/arch package lists
-        uses: actions/upload-artifact@v4
-        with:
-          name: pool-pack
-          path: staged/arch/*.txt
-
   create-repos:
-    needs: pool
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.create_repos == 'true') ||
-      (github.event_name == 'push')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Download package lists artifact to staged/arch
-        uses: actions/download-artifact@v4
-        with:
-          name: pool-pack
-          path: staged/arch
 
       - name: Run pool batch script
         env:
