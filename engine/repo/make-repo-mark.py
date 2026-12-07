@@ -46,8 +46,15 @@ def run_git(args: list[str], cwd: Path | None = None, check: bool = False) -> su
 def detect_repo_root(script_dir: Path) -> Path:
     res = run_git(["rev-parse", "--show-toplevel"], cwd=script_dir)
     if res.returncode == 0 and res.stdout.strip():
-        return Path(res.stdout.strip())
+        return Path(res.stdout.strip()).resolve()
     return script_dir.parent.parent.resolve()
+
+
+def resolve_readme_path(raw_path: str, repo_root: Path) -> Path:
+    p = Path(raw_path)
+    if p.is_absolute():
+        return p.resolve()
+    return (repo_root / p).resolve()
 
 
 def detect_default_org(repo_root: Path) -> str:
@@ -67,10 +74,11 @@ def detect_default_org(repo_root: Path) -> str:
 def resolve_pack_list_file(repo_root: Path, pack_name: str) -> Path:
     env_list = os.environ.get("LIST_FILE", "").strip()
     if env_list:
-        return Path(env_list)
+        p = Path(env_list)
+        return p if p.is_absolute() else (repo_root / p).resolve()
 
-    staged_file = repo_root / "staged" / "arch" / f"{pack_name}.txt"
-    legacy_file = repo_root / ".git" / "pack" / f"{pack_name}.txt"
+    staged_file = (repo_root / "staged" / "arch" / f"{pack_name}.txt").resolve()
+    legacy_file = (repo_root / ".git" / "pack" / f"{pack_name}.txt").resolve()
 
     if staged_file.is_file():
         return staged_file
@@ -120,9 +128,7 @@ def has_make_json(
                 if resp.status == 200:
                     print(f"Skipping '{pkg_name}': found 'configs/make.json' in {target_org}/{org_repo_name}.")
                     return True
-        except urllib.error.HTTPError:
-            pass
-        except urllib.error.URLError:
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
             pass
 
     return False
@@ -249,6 +255,27 @@ def fetch_arch_package_html(pkg_name: str, repo_label: str) -> tuple[str, str]:
     return "", ""
 
 
+def replace_markdown_table(lines: list[str], header_pattern: re.Pattern[str], new_rows: list[str]) -> list[str]:
+    result: list[str] = []
+    i = 0
+    n = len(lines)
+    replaced = False
+
+    while i < n:
+        line = lines[i]
+        if not replaced and header_pattern.match(line.strip()):
+            result.extend(new_rows)
+            replaced = True
+            i += 1
+            while i < n and lines[i].lstrip().startswith("|"):
+                i += 1
+            continue
+        result.append(line)
+        i += 1
+
+    return result
+
+
 def update_readme_for_pkg(
     pkg_name: str,
     repo_label: str,
@@ -305,12 +332,13 @@ def update_readme_for_pkg(
     last_updated = meta_map.get("last updated") or "-"
 
     content = readme_path.read_text(encoding="utf-8")
+    has_newline_end = content.endswith("\n")
 
     content = content.replace("[PACKAGE_NAME]", pkg_name)
     content = content.replace("[PACKAGE_LEAD]", package_lead)
     content = content.replace("[PACKAGE_DESCRIPTION]", description)
 
-    meta_table = "\n".join([
+    meta_rows = [
         "| Meta              | Description   |",
         "|-------------------|---------------|",
         f"| Architecture      | {architecture} |",
@@ -323,40 +351,38 @@ def update_readme_for_pkg(
         f"| Last Buid         | {last_build} |",
         f"| Signature Date    | {signature_date} |",
         f"| Last Updated      | {last_updated} |",
-    ])
-
-    content = re.sub(
-        r"^[ \t]*\|[ \t]*Meta[ \t]*\|[ \t]*Description[ \t]*\|[^\n]*\n(?:[ \t]*\|[^\n]*\n?)*",
-        meta_table + "\n",
-        content,
-        count=1,
-        flags=re.MULTILINE,
-    )
+    ]
 
     cols = ["deps", "makedeps", "optdeps", "checkdeps", "required_by"]
     max_rows = max((len(dep_lists[c]) for c in cols), default=0)
 
-    dep_lines = [
+    dep_rows = [
         "| Dependencies      | Make Dependencies   | Optional Dependencies | Check Dependencies  | Required By  |",
         "|-------------------|---------------------|-----------------------| --------------------| -------------|",
     ]
     for idx in range(max_rows):
         row_vals = [dep_lists[c][idx] if idx < len(dep_lists[c]) else "-" for c in cols]
-        dep_lines.append(
+        dep_rows.append(
             f"| {row_vals[0]} | {row_vals[1]} | {row_vals[2]} | {row_vals[3]} | {row_vals[4]} |"
         )
 
-    dep_table = "\n".join(dep_lines)
-
-    content = re.sub(
-        r"^[ \t]*\|[ \t]*Dependencies[ \t]*\|[ \t]*Make Dependencies[ \t]*\|[^\n]*\n(?:[ \t]*\|[^\n]*\n?)*",
-        dep_table + "\n",
-        content,
-        count=1,
-        flags=re.MULTILINE,
+    lines = content.splitlines()
+    lines = replace_markdown_table(
+        lines,
+        re.compile(r"^\|\s*Meta\s*\|\s*Description\s*\|", re.IGNORECASE),
+        meta_rows,
+    )
+    lines = replace_markdown_table(
+        lines,
+        re.compile(r"^\|\s*Dependencies\s*\|\s*Make Dependencies\s*\|", re.IGNORECASE),
+        dep_rows,
     )
 
-    readme_path.write_text(content, encoding="utf-8")
+    updated_content = "\n".join(lines)
+    if has_newline_end:
+        updated_content += "\n"
+
+    readme_path.write_text(updated_content, encoding="utf-8")
     print(
         f"Updated {readme_path} for '{pkg_name}' ({max_rows} dep rows) "
         f"from https://archlinux.org/packages/{fetched_repo}/x86_64/{pkg_name}/"
@@ -364,22 +390,23 @@ def update_readme_for_pkg(
     return True
 
 
-def commit_and_push_readme(readme_path: Path, pack_name: str, author_name: str, author_email: str) -> None:
-    check_git = run_git(["rev-parse", "--is-inside-work-tree"], cwd=readme_path.parent)
+def commit_and_push_readme(readme_path: Path, repo_root: Path, pack_name: str, author_name: str, author_email: str) -> None:
+    check_git = run_git(["rev-parse", "--is-inside-work-tree"], cwd=repo_root)
     if check_git.returncode != 0:
         return
 
-    diff_res = run_git(["diff", "--quiet", "--", str(readme_path)], cwd=readme_path.parent)
+    rel_target = str(readme_path.relative_to(repo_root)) if readme_path.is_relative_to(repo_root) else str(readme_path)
+    diff_res = run_git(["diff", "--quiet", "--", rel_target], cwd=repo_root)
     if diff_res.returncode == 0:
-        print(f"No changes detected in {readme_path}.")
+        print(f"No changes detected in {rel_target}.")
         return
 
-    run_git(["config", "user.name", author_name], cwd=readme_path.parent, check=True)
-    run_git(["config", "user.email", author_email], cwd=readme_path.parent, check=True)
-    run_git(["add", str(readme_path)], cwd=readme_path.parent, check=True)
-    run_git(["commit", "-q", "-m", f"docs: populate README from staged/{pack_name}.txt"], cwd=readme_path.parent, check=True)
-    run_git(["push", "-q"], cwd=readme_path.parent, check=True)
-    print(f"Committed and pushed changes to {readme_path}.")
+    run_git(["config", "user.name", author_name], cwd=repo_root, check=True)
+    run_git(["config", "user.email", author_email], cwd=repo_root, check=True)
+    run_git(["add", rel_target], cwd=repo_root, check=True)
+    run_git(["commit", "-q", "-m", f"docs: populate README from staged/{pack_name}.txt"], cwd=repo_root, check=True)
+    run_git(["push", "-q"], cwd=repo_root, check=True)
+    print(f"Committed and pushed changes to {rel_target}.")
 
 
 def main() -> None:
@@ -392,7 +419,7 @@ def main() -> None:
     pack_name = os.environ.get("PACK_NAME", "extra").strip() or "extra"
     start_line = int(os.environ.get("START_LINE", "1") or "1")
     max_repos = int(os.environ.get("MAX_REPOS", "0") or "0")
-    readme_file = Path(os.environ.get("README_FILE", "README.md"))
+    readme_path = resolve_readme_path(os.environ.get("README_FILE", "README.md"), repo_root)
     commit_changes = os.environ.get("COMMIT_CHANGES", "false").strip().lower() == "true"
     sleep_sec = float(os.environ.get("SLEEP_SEC", "1") or "1")
 
@@ -420,7 +447,7 @@ def main() -> None:
         update_readme_for_pkg(
             pkg_name=single_pkg,
             repo_label=single_repo,
-            readme_path=readme_file,
+            readme_path=readme_path,
             repo_root=repo_root,
             rep_base_dir=rep_base_dir,
             target_org=target_org,
@@ -428,7 +455,7 @@ def main() -> None:
             repo_prefix=repo_prefix,
         )
         if commit_changes:
-            commit_and_push_readme(readme_file, single_repo, author_name, author_email)
+            commit_and_push_readme(readme_path, repo_root, single_repo, author_name, author_email)
         return
 
     list_file = resolve_pack_list_file(repo_root, pack_name)
@@ -454,7 +481,7 @@ def main() -> None:
         update_readme_for_pkg(
             pkg_name=clean_pkg,
             repo_label=repo_label,
-            readme_path=readme_file,
+            readme_path=readme_path,
             repo_root=repo_root,
             rep_base_dir=rep_base_dir,
             target_org=target_org,
@@ -469,7 +496,7 @@ def main() -> None:
     print(f"Completed README batch: processed {processed} packages from {list_file}.")
 
     if commit_changes:
-        commit_and_push_readme(readme_file, pack_name, author_name, author_email)
+        commit_and_push_readme(readme_path, repo_root, pack_name, author_name, author_email)
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ on:
       commit_changes:
         description: "Commit and push README changes?"
         required: false
-        default: "true"
+        default: "false"
         type: choice
         options:
           - "true"
