@@ -181,19 +181,51 @@ def send_telegram_notify(message: str) -> None:
         log(f"Warning: failed sending Telegram notification: {exc}", err=True)
 
 
-def record_failure(
-    failed_items: list[str],
+def format_numbered_list(items: list[str]) -> str:
+    if not items:
+        return "(none)"
+    return "\n".join(f"{idx}. {item}" for idx, item in enumerate(items, start=1))
+
+
+def build_readme_maintainer_report(
+    success_items: list[str],
+    duplicate_items: list[str],
+    error_items: list[str],
+    event_name: str = "Create README.md",
+) -> str:
+    dup_list = format_numbered_list(duplicate_items)
+    err_list = format_numbered_list(error_items)
+    report = (
+        "PACKAGE MANINTENER REPORT\n"
+        f"event: {event_name}\n"
+        f"success : {len(success_items)}\n"
+        f"duplicate : {len(duplicate_items)}\n"
+        f"error: {len(error_items)}\n\n"
+        "List Of Duplicate Package:\n"
+        f"{dup_list}\n\n"
+        "List Of Error Package\n"
+        f"{err_list}"
+    )
+    return report[:4000]
+
+
+def record_duplicate(
+    duplicate_items: list[str],
+    pkg_name: str,
+) -> None:
+    clean = clean_pkg_name(pkg_name) or "unknown"
+    duplicate_items.append(clean)
+    log(f"Duplicate '{clean}': already configured/exists.")
+
+
+def record_error(
+    error_items: list[str],
     pkg_name: str,
     reason: str,
-    notify_on_fail: bool = False,
-    org_label: str = "",
 ) -> None:
-    entry = f"- {pkg_name}: {reason}"
-    failed_items.append(entry)
-    log(f"Failed '{pkg_name}': {reason}", err=True)
-    if notify_on_fail:
-        prefix = f"[{org_label}] " if org_label else ""
-        send_telegram_notify(f"{prefix}[make-repo-mark] FAILED\n{entry}")
+    clean = clean_pkg_name(pkg_name) or "unknown"
+    error_items.append(f"{clean} ({reason})")
+    log(f"Failed '{clean}': {reason}", err=True)
 
 
 def run_git(args: list[str], cwd: Path | None = None, check: bool = False) -> subprocess.CompletedProcess[str]:
@@ -853,8 +885,8 @@ def update_readme_for_pkg(
     github_token: str,
     repo_prefix: str,
     fetch_image: bool,
-    failed_items: list[str],
-    notify_on_fail: bool,
+    duplicate_items: list[str],
+    error_items: list[str],
 ) -> Path | None:
     pkg_name = clean_pkg_name(pkg_name)
     if not pkg_name:
@@ -878,26 +910,23 @@ def update_readme_for_pkg(
         github_token=github_token,
         org_repo_name=org_repo_name,
     ):
+        record_duplicate(duplicate_items, pkg_name)
         return None
 
     if pkg_repo_dir is None:
-        record_failure(
-            failed_items,
+        record_error(
+            error_items,
             pkg_name,
             clone_err or "target repo directory unavailable",
-            notify_on_fail=notify_on_fail,
-            org_label=target_org,
         )
         return None
 
     fetched_repo, raw_html = fetch_arch_package_html(pkg_name, repo_label)
     if not fetched_repo:
-        record_failure(
-            failed_items,
+        record_error(
+            error_items,
             pkg_name,
             "failed fetching Arch Linux package page",
-            notify_on_fail=notify_on_fail,
-            org_label=target_org,
         )
         return None
 
@@ -1043,7 +1072,6 @@ def main() -> None:
 
     commit_changes = os.environ.get("COMMIT_CHANGES", "false").strip().lower() in ("1", "true", "yes")
     fetch_image = os.environ.get("FETCH_IMAGE", "true").strip().lower() not in ("0", "false", "no")
-    notify_on_fail = os.environ.get("TELEGRAM_NOTIFY_ON_FAIL", "false").strip().lower() in ("1", "true", "yes")
     sleep_sec = float(os.environ.get("SLEEP_SEC", "1") or "1")
 
     target_org = (
@@ -1064,7 +1092,9 @@ def main() -> None:
     author_name = os.environ.get("GIT_AUTHOR_NAME", "Al Muhdil Karim").strip()
     author_email = os.environ.get("GIT_AUTHOR_EMAIL", "null@yuros.org").strip()
 
-    failed_items: list[str] = []
+    success_items: list[str] = []
+    duplicate_items: list[str] = []
+    error_items: list[str] = []
     updated_items: list[tuple[Path, str]] = []
     processed = 0
 
@@ -1085,24 +1115,20 @@ def main() -> None:
             github_token=github_token,
             repo_prefix=repo_prefix,
             fetch_image=fetch_image,
-            failed_items=failed_items,
-            notify_on_fail=notify_on_fail,
+            duplicate_items=duplicate_items,
+            error_items=error_items,
         )
         if updated_dir is not None:
             if commit_changes:
                 pushed = commit_and_push_org_repo(updated_dir, readme_rel, single_pkg, author_name, author_email)
                 if not pushed:
-                    record_failure(
-                        failed_items,
-                        single_pkg,
-                        "git commit/push failed",
-                        notify_on_fail=notify_on_fail,
-                        org_label=target_org,
-                    )
+                    record_error(error_items, single_pkg, "git commit/push failed")
                 else:
                     updated_items.append((updated_dir, single_pkg))
+                    success_items.append(clean_pkg_name(single_pkg))
             else:
                 updated_items.append((updated_dir, single_pkg))
+                success_items.append(clean_pkg_name(single_pkg))
     else:
         list_file = resolve_pack_list_file(repo_root, pack_name)
         repo_label = os.environ.get("REPO_LABEL", list_file.stem).strip() or list_file.stem
@@ -1110,7 +1136,15 @@ def main() -> None:
         if not list_file.is_file():
             err_msg = f"Error: staged pack file not found: '{list_file}' (checked staged/arch/*.txt)"
             log(err_msg, err=True)
-            send_telegram_notify(f"[make-repo-mark] {target_org or '-'} | pack={pack_name}\n{err_msg}")
+            record_error(error_items, pack_name, f"staged pack file not found: '{list_file}'")
+            report = build_readme_maintainer_report(
+                success_items=success_items,
+                duplicate_items=duplicate_items,
+                error_items=error_items,
+                event_name="Create README.md",
+            )
+            log(report)
+            send_telegram_notify(report)
             sys.exit(1)
 
         raw_lines = list_file.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -1136,8 +1170,8 @@ def main() -> None:
                 github_token=github_token,
                 repo_prefix=repo_prefix,
                 fetch_image=fetch_image,
-                failed_items=failed_items,
-                notify_on_fail=notify_on_fail,
+                duplicate_items=duplicate_items,
+                error_items=error_items,
             )
             if updated_dir is not None:
                 updated_items.append((updated_dir, clean_pkg))
@@ -1150,34 +1184,24 @@ def main() -> None:
         log(f"Completed README batch: processed {processed} packages from {list_file}.")
 
         if commit_changes:
-            pushed_items: list[tuple[Path, str]] = []
             for pkg_dir, pkg_label in updated_items:
                 pushed = commit_and_push_org_repo(pkg_dir, readme_rel, pkg_label, author_name, author_email)
                 if pushed:
-                    pushed_items.append((pkg_dir, pkg_label))
+                    success_items.append(clean_pkg_name(pkg_label))
                 else:
-                    record_failure(
-                        failed_items,
-                        pkg_label,
-                        "git commit/push failed",
-                        notify_on_fail=notify_on_fail,
-                        org_label=target_org,
-                    )
-            updated_items = pushed_items
+                    record_error(error_items, pkg_label, "git commit/push failed")
+        else:
+            for _, pkg_label in updated_items:
+                success_items.append(clean_pkg_name(pkg_label))
 
-    summary_lines = [
-        f"[make-repo-mark] {target_org or '-'} | pack={pack_name}",
-        f"Processed: {processed} | Updated: {len(updated_items)} | Failed: {len(failed_items)}",
-    ]
-    if failed_items:
-        summary_lines.append("Failed packages:")
-        summary_lines.extend(failed_items[:20])
-        if len(failed_items) > 20:
-            summary_lines.append(f"...and {len(failed_items) - 20} more")
-
-    summary = "\n".join(summary_lines)
-    log(summary)
-    send_telegram_notify(summary)
+    report = build_readme_maintainer_report(
+        success_items=success_items,
+        duplicate_items=duplicate_items,
+        error_items=error_items,
+        event_name="Create README.md",
+    )
+    log(report)
+    send_telegram_notify(report)
 
 
 if __name__ == "__main__":

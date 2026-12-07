@@ -73,8 +73,12 @@ arch_dir="$(resolve_arch_dir "$arch_id")"
 
 tmp_dir="${TMPDIR:-/tmp}/radova-release-work"
 mkdir -p "$tmp_dir"
-failed_log="${tmp_dir}/failed_packages.log"
-: > "$failed_log"
+success_log="${tmp_dir}/success_packages.log"
+duplicate_log="${tmp_dir}/duplicate_packages.log"
+error_log="${tmp_dir}/error_packages.log"
+: > "$success_log"
+: > "$duplicate_log"
+: > "$error_log"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 send_telegram() {
@@ -95,27 +99,90 @@ send_telegram() {
   }
 }
 
-record_fail() {
+record_success() {
+  local pkg_nm="$1"
+  printf '%s\n' "$pkg_nm" >> "$success_log"
+}
+
+record_duplicate() {
+  local pkg_nm="$1"
+  printf '%s\n' "$pkg_nm" >> "$duplicate_log"
+  echo "Info: duplicate release/asset for package '${pkg_nm}'."
+}
+
+record_error() {
   local pkg_nm="$1"
   local reason="$2"
-  local entry="- ${pkg_nm}: ${reason}"
-  printf '%s\n' "$entry" >> "$failed_log"
-  echo "Warning: ${entry}" >&2
+  printf '%s (%s)\n' "$pkg_nm" "$reason" >> "$error_log"
+  echo "Warning: - ${pkg_nm}: ${reason}" >&2
+}
+
+format_numbered_list() {
+  local log_fp="$1"
+  if [[ ! -s "$log_fp" ]]; then
+    printf '(none)'
+    return 0
+  fi
+  nl -w1 -s'. ' "$log_fp"
+}
+
+build_release_report() {
+  local event_label="${1:-Upload Release}"
+  local ok_cnt dup_cnt err_cnt dup_list err_list
+
+  ok_cnt="$(wc -l < "$success_log" | xargs)"
+  dup_cnt="$(wc -l < "$duplicate_log" | xargs)"
+  err_cnt="$(wc -l < "$error_log" | xargs)"
+
+  dup_list="$(format_numbered_list "$duplicate_log")"
+  err_list="$(format_numbered_list "$error_log")"
+
+  cat <<EOF
+PACKAGE MANINTENER REPORT
+event: ${event_label}
+success : ${ok_cnt}
+duplicate : ${dup_cnt}
+error: ${err_cnt}
+
+List Of Duplicate Package:
+${dup_list}
+
+List Of Error Package
+${err_list}
+EOF
+}
+
+notify_release_batch() {
+  local event_label="${1:-Upload Release}"
+  local ok_cnt dup_cnt err_cnt
+
+  ok_cnt="$(wc -l < "$success_log" | xargs)"
+  dup_cnt="$(wc -l < "$duplicate_log" | xargs)"
+  err_cnt="$(wc -l < "$error_log" | xargs)"
+
+  if (( ok_cnt == 0 && dup_cnt == 0 && err_cnt == 0 )); then
+    return 0
+  fi
+
+  local report_msg
+  report_msg="$(build_release_report "$event_label")"
+  printf '%s\n' "$report_msg"
+  send_telegram "$report_msg"
 }
 
 if [[ -z "$gh_org" ]]; then
   err_msg="Error: target organization (gh_org) is not set."
   echo "$err_msg" >&2
-  send_telegram "[make-repo-pubs] - | pack=${pack_id}
-${err_msg}"
+  record_error "${pack_id:-unknown}" "$err_msg"
+  notify_release_batch "Upload Release"
   exit 1
 fi
 
 if [[ -z "$gh_tok" ]]; then
   err_msg="Error: token (gh_tok) is not set."
   echo "$err_msg" >&2
-  send_telegram "[make-repo-pubs] ${gh_org} | pack=${pack_id}
-${err_msg}"
+  record_error "${pack_id:-unknown}" "$err_msg"
+  notify_release_batch "Upload Release"
   exit 1
 fi
 
@@ -199,13 +266,13 @@ find_pkg() {
   done
 
   local mir_arr=(
+    "https://arch.mirror.constant.com"
     "https://geo.mirror.pkgbuild.com"
     "https://mirror.rackspace.com/archlinux"
     "https://mirrors.kernel.org/archlinux"
     "https://archlinux.mirror.wearetriple.com"
     "https://mirror.pseudoform.org"
     "https://mirror.f4st.host/archlinux"
-    "https://arch.mirror.constant.com"
   )
 
   for rep_id in "${rep_arr[@]}"; do
@@ -289,12 +356,15 @@ purge_release_and_tag() {
 }
 
 push_rel() {
-  local pkg_nm="$1"
+  local raw_pkg_nm="$1"
   local rep_lb="$2"
+
+  local pkg_nm
+  pkg_nm="$(trim_val "$raw_pkg_nm")"
 
   local raw_mt
   if ! raw_mt="$(find_pkg "$pkg_nm" "$rep_lb" "$arch_dir")"; then
-    record_fail "$pkg_nm" "could not resolve downloadable package archive"
+    record_error "$pkg_nm" "could not resolve downloadable package archive"
     return 0
   fi
 
@@ -304,7 +374,7 @@ push_rel() {
   local ful_rp="${gh_org}/${tgt_rp}"
 
   if ! init_rep "$ful_rp" "$pkg_nm"; then
-    record_fail "$pkg_nm" "failed creating/accessing repository '${ful_rp}'"
+    record_error "$pkg_nm" "failed creating/accessing repository '${ful_rp}'"
     return 0
   fi
 
@@ -324,7 +394,7 @@ push_rel() {
   local arc_fp="${pkg_wd}/${f_name}"
   echo "Downloading '$pkg_nm' ($f_ver) from $d_url ..."
   if ! curl -fL --retry 3 --retry-delay 2 --max-time 120 -A "release-arch-pkg/1.0" -o "$arc_fp" "$d_url"; then
-    record_fail "$pkg_nm" "failed downloading archive (${d_url})"
+    record_error "$pkg_nm" "failed downloading archive (${d_url})"
     rm -rf "$pkg_wd"
     return 0
   fi
@@ -332,12 +402,12 @@ push_rel() {
   local sum_fp="${arc_fp}.sha256"
   sha256sum "$arc_fp" > "$sum_fp"
 
-  local rel_tt="${tgt_rp} ${f_ver}"
+  local rel_tt="${pkg_nm} ${f_ver}"
   local rel_nt
   rel_nt=$(cat <<EOF
-Automated Arch Linux package release for **${tgt_rp}**.
+Automated Arch Linux package release for **${pkg_nm}**.
 
-- **Package**: \`${tgt_rp}\`
+- **Package**: \`${pkg_nm}\`
 - **Version**: \`${f_ver}\`
 - **Archive**: \`${f_name}\`
 - **Mirror**: \`${d_url}\`
@@ -346,58 +416,28 @@ EOF
 
   if gh release view "$tag_id" -R "$ful_rp" >/dev/null 2>&1; then
     if is_yes "$frc_bld"; then
-      record_fail "$pkg_nm" "release '${tag_id}' still exists on '${ful_rp}' (force rebuild purge failed)"
+      record_error "$pkg_nm" "release '${tag_id}' still exists on '${ful_rp}' (force rebuild purge failed)"
       rm -rf "$pkg_wd"
       return 0
     fi
-    echo "Release '$tag_id' already exists on '$ful_rp', uploading missing assets without clobber..."
-    gh release upload "$tag_id" "$arc_fp" "$sum_fp" -R "$ful_rp" --skip-existing 2>/dev/null || {
-      record_fail "$pkg_nm" "failed uploading assets to existing release '${tag_id}' on '${ful_rp}'"
-      rm -rf "$pkg_wd"
-      return 0
-    }
-  else
-    echo "Creating release '$tag_id' on '$ful_rp'..."
-    if ! gh release create "$tag_id" "$arc_fp" "$sum_fp" \
-      -R "$ful_rp" \
-      --title "$rel_tt" \
-      --notes "$rel_nt"; then
-      record_fail "$pkg_nm" "failed creating release '${tag_id}' on '${ful_rp}'"
-      rm -rf "$pkg_wd"
-      return 0
-    fi
-  fi
-
-  rm -rf "$pkg_wd"
-  echo "Successfully published release '$tag_id' to '$ful_rp'."
-}
-
-notify_failed_batch() {
-  local run_cnt="$1"
-  local source_label="$2"
-
-  if [[ ! -s "$failed_log" ]]; then
+    record_duplicate "$pkg_nm"
+    rm -rf "$pkg_wd"
     return 0
   fi
 
-  local fail_count
-  fail_count="$(wc -l < "$failed_log" | xargs)"
-  local listed_fails
-  listed_fails="$(head -n 25 "$failed_log")"
-  local extra_line=""
-  if [[ "$fail_count" -gt 25 ]]; then
-    extra_line="...and $((fail_count - 25)) more"
+  echo "Creating release '$tag_id' on '$ful_rp'..."
+  if ! gh release create "$tag_id" "$arc_fp" "$sum_fp" \
+    -R "$ful_rp" \
+    --title "$rel_tt" \
+    --notes "$rel_nt"; then
+    record_error "$pkg_nm" "failed creating release '${tag_id}' on '${ful_rp}'"
+    rm -rf "$pkg_wd"
+    return 0
   fi
 
-  local msg
-  msg=$(cat <<EOF
-[make-repo-pubs] ${gh_org} | pack=${pack_id}
-Processed: ${run_cnt} | Failed: ${fail_count} (${source_label})
-${listed_fails}
-${extra_line}
-EOF
-)
-  send_telegram "$msg"
+  rm -rf "$pkg_wd"
+  record_success "$pkg_nm"
+  echo "Successfully published release '$tag_id' to '$ful_rp'."
 }
 
 main() {
@@ -418,7 +458,7 @@ main() {
     one_pk="$(trim_val "$1")"
     local one_rp="${2:-$pack_id}"
     push_rel "$one_pk" "$one_rp"
-    notify_failed_batch "1" "$one_pk"
+    notify_release_batch "Upload Release"
     return 0
   fi
 
@@ -429,8 +469,8 @@ main() {
   if [[ ! -d "$lst_dir" ]]; then
     err_msg="Error: target pack directory '$lst_dir' does not exist."
     echo "$err_msg" >&2
-    send_telegram "[make-repo-pubs] ${gh_org} | pack=${pack_id}
-${err_msg}"
+    record_error "${pack_id:-unknown}" "$err_msg"
+    notify_release_batch "Upload Release"
     exit 1
   fi
 
@@ -440,8 +480,8 @@ ${err_msg}"
   if [[ ! -f "$lst_fp" ]]; then
     err_msg="Error: pack list file not found: '$lst_fp'"
     echo "$err_msg" >&2
-    send_telegram "[make-repo-pubs] ${gh_org} | pack=${pack_id}
-${err_msg}"
+    record_error "${pack_id:-unknown}" "$err_msg"
+    notify_release_batch "Upload Release"
     exit 1
   fi
 
@@ -474,7 +514,7 @@ ${err_msg}"
   done < "$lst_fp"
 
   echo "Completed release batch: processed $run_cnt packages from $lst_fp."
-  notify_failed_batch "$run_cnt" "$(basename "$lst_fp")"
+  notify_release_batch "Upload Release"
 }
 
 main "$@"
