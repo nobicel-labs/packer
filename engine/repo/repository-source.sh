@@ -102,15 +102,28 @@ verapol_source_repository_check() {
         return 1
     fi
 
-    echo "--[Step 5] - Verification Success"
-    
+    echo "--[Step 5] - Fetching Distro Package List"
+    distro_items=$(curl -fsSL \
+        -H "Accept: application/vnd.github.raw+json" \
+        ${github_token:+-H "Authorization: Bearer ${github_token}"} \
+        "https://api.github.com/repos/${target_paths}/contents/${target_finds}")
+
+    if [[ -z "${distro_items//[[:space:]]/}" ]]; then
+        echo "::error::Target file (${distro_files}) in ${target_paths} is empty." >&2
+        return 1
+    fi
+
+
+    echo "--[Step 6] - Verification Success"
+
     if [[ -n "${GITHUB_ENV:-}" ]]; then
+        local eof_marker="EOF_DISTRO_${RANDOM}_${RANDOM}"
         {
             printf 'distro_dirs=%s\n' "$target_paths"
-            printf 'distro_file=%s\n' "$distro_files"
+            printf 'distro_pack<<%s\n%s\n%s\n' "$eof_marker" "$distro_items" "$eof_marker"
         } >> "$GITHUB_ENV"
     fi
 
     echo "Distro Dirs: $target_paths"
-    echo "Distro File: $distro_files"
+    echo "Distro Pack: $distro_pack"
 }
