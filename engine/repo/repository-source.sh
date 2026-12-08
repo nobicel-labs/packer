@@ -13,13 +13,11 @@ verapol_source_repository_check() {
     local custom_repos="${CUSTOM_REPOS:-}"
     local owners_repos="${OWNERS_REPOS:-}"
     local github_token="${GITHUB_TOKEN:-}"
+    local distro_files="$custom_repos/distro.txt"
     local search_paths=""
     local distro_packs=""
     local target_paths=""
-
-    local distro_dirs="/sources"
-    local distro_file="/sources/distro.txt"
-    local apis_target="${distro_file#/}"
+    local target_finds="${distro_files#/}"
 
     # 1. distros_target + main_repository
     echo "--[Step 1] - Pool Condition 1"
@@ -54,15 +52,15 @@ verapol_source_repository_check() {
     echo "--[Step 6] - Validation Pool Resource"
     for search_paths in "${candidates[@]}"; do
 
-        echo "testing at : https://api.github.com/repos/${search_paths}/contents/${apis_target}"
+        echo "testing at : https://api.github.com/repos/${search_paths}/contents/${target_finds}"
         distro_packs=$(curl -s -o /dev/null -w "%{http_code}" \
             -H "Accept: application/vnd.github+json" \
             ${github_token:+-H "Authorization: Bearer ${github_token}"} \
-            "https://api.github.com/repos/${search_paths}/contents/${apis_target}")
+            "https://api.github.com/repos/${search_paths}/contents/${target_finds}")
 
         if [[ "$distro_packs" -eq 200 ]]; then
             target_paths="$search_paths"
-            echo "source found at : https://api.github.com/repos/${search_paths}/contents/${apis_target}"
+            echo "source found at : https://api.github.com/repos/${search_paths}/contents/${target_finds}"
             break
         fi
     done
@@ -76,7 +74,7 @@ verapol_source_repository_check() {
 
         fail_body=$(printf '%s\n\nTarget file (%s) was not found in any candidate repository.\nChecked candidates: %s\nWorkflow: %s (#%s)' \
             "$fail_title" \
-            "$distro_file" \
+            "$distro_files" \
             "$list_pools" \
             "${GITHUB_WORKFLOW:-Update Repository Sources}" \
             "${GITHUB_RUN_NUMBER:-0}")
@@ -94,12 +92,12 @@ verapol_source_repository_check() {
     if [[ -n "${GITHUB_ENV:-}" ]]; then
         {
             printf 'PARENT_PAGES=%s\n' "$target_paths"
-            printf 'distro_file=%s\n' "$distro_file"
+            printf 'distro_file=%s\n' "$distro_files"
             printf 'distro_dirs=%s\n' "$distro_dirs"
         } >> "$GITHUB_ENV"
     fi
 
     echo "Selected PARENT_PAGES: $target_paths"
-    echo "distro_dirs: $distro_dirs"
+    echo "distro_dirs: $custom_repos"
     echo "distro_file: $distro_file"
 }
