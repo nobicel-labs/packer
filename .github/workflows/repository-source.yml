@@ -20,7 +20,7 @@ on:
       main_repository:
         description: "Main Repository"
         required: false
-        default: ""
+        default: "sources"
         type: string
       sync_db:
         description: "Update Database"

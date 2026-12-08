@@ -53,6 +53,8 @@ verapol_source_repository_check() {
 
     echo "--[Step 6] - Validation Pool Resource"
     for search_paths in "${candidates[@]}"; do
+
+        echo "testing at : https://api.github.com/repos/${search_paths}/contents/${apis_target}"
         distro_packs=$(curl -s -o /dev/null -w "%{http_code}" \
             -H "Accept: application/vnd.github+json" \
             ${github_token:+-H "Authorization: Bearer ${github_token}"} \
@@ -60,6 +62,7 @@ verapol_source_repository_check() {
 
         if [[ "$distro_packs" -eq 200 ]]; then
             target_paths="$search_paths"
+            echo "source found at : https://api.github.com/repos/${search_paths}/contents/${apis_target}"
             break
         fi
     done
