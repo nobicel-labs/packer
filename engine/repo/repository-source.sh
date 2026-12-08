@@ -114,7 +114,7 @@ verapol_source_repository_check() {
     fi
 
 
-    echo "--[Step 6] - Verification Success"
+    echo "--[Step 6] - Environtment Registration"
 
     if [[ -n "${GITHUB_ENV:-}" ]]; then
         local eof_marker="EOF_DISTRO_${RANDOM}_${RANDOM}"
@@ -124,6 +124,8 @@ verapol_source_repository_check() {
         } >> "$GITHUB_ENV"
     fi
 
+    echo "--[Step 7] - Data Verification"
     echo "Distro Dirs: $target_paths"
-    echo "Distro Pack: $distro_pack"
+    echo "Distro Pack:"
+    printf '%s\n' "$distro_items"
 }
