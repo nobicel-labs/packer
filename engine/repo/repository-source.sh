@@ -111,7 +111,7 @@ verapol_source_repository_check() {
         } >> "$GITHUB_ENV"
     fi
 
-    echo "Parent Page: $target_paths"
-    echo "Distro dirs: $custom_repos"
-    echo "Distro file: $distro_files"
+    echo "parent_page: $target_paths"
+    echo "distro_dirs: $custom_repos"
+    echo "distro_file: $distro_files"
 }
