@@ -103,6 +103,7 @@ verapol_source_repository_check() {
     fi
 
     echo "--[Step 5] - Verification Success"
+    
     if [[ -n "${GITHUB_ENV:-}" ]]; then
         {
             printf 'distro_dirs=%s\n' "$target_paths"
