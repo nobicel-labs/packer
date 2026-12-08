@@ -1,4 +1,4 @@
-name: Make Repo Release
+name: Update Repository Package
 
 on:
   workflow_dispatch:
@@ -67,7 +67,7 @@ on:
         type: boolean
 
 jobs:
-  release:
+  update-repository-release:
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel
@@ -108,4 +108,4 @@ jobs:
           frc_bld: ${{ inputs.force && '1' || '0' }}
           bots_token: ${{ secrets.BOTS_TOKEN }}
           team_chats: ${{ secrets.TEAM_CHATS }}
-        run: bash engine/repo/make-repo-pubs.sh
+        run: bash engine/repo/repository-release.sh

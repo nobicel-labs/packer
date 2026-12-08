@@ -1,4 +1,4 @@
-name: Make Repo Mark
+name: Create Repostory Directory
 
 on:
   workflow_dispatch:
@@ -32,39 +32,27 @@ on:
         required: false
         default: "20"
         type: string
-      readme_path:
-        description: "README Path"
-        required: false
-        default: "README.md"
-        type: string
-      commit_changes:
-        description: "Push Result"
-        required: false
-        default: "true"
-        type: choice
-        options:
-          - "true"
-          - "false"
+
+permissions:
+  contents: read
 
 jobs:
-  make-repo-mark:
+  create-repository:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Populate README in organization package repositories
+      - name: Run batch script
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
           github_repo_token: ${{ secrets.ORGZ_TOKEN }}
           PACK_NAME: ${{ inputs.pack_name || 'extra' }}
           START_LINE: ${{ inputs.start_line || '1' }}
           MAX_REPOS: ${{ inputs.max_repos || '20' }}
-          README_FILE: ${{ inputs.readme_path || 'README.md' }}
-          COMMIT_CHANGES: ${{ inputs.commit_changes || 'false' }}
-          PYTHONUNBUFFERED: "1"
-          BOTS_TOKEN: ${{ secrets.BOTS_TOKEN }}
-          TEAM_CHATS: ${{ secrets.TEAM_CHATS }}
+          bots_token: ${{ secrets.BOTS_TOKEN }}
+          team_chats: ${{ secrets.TEAM_CHATS }}
         run: |
           set -euo pipefail
-          python3 -u engine/repo/make-repo-mark.py
+          chmod +x engine/repo/repository-creator.sh
+          ./engine/repo/repository-creator.sh

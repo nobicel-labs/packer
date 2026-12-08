@@ -1,4 +1,4 @@
-name: Make Repo Dirs
+name: Delete Repository Data
 
 on:
   workflow_dispatch:
@@ -28,31 +28,38 @@ on:
         default: "1"
         type: string
       max_repos:
-        description: "Total Build"
+        description: "Total Remove"
         required: false
         default: "20"
         type: string
+      dry_run:
+        description: "Run Simulation"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "true"
+          - "false"
 
 permissions:
   contents: read
 
 jobs:
-  create-repos:
+  delete-repository:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Run batch script
+      - name: Run delete batch script
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
           github_repo_token: ${{ secrets.ORGZ_TOKEN }}
-          PACK_NAME: ${{ inputs.pack_name || 'extra' }}
-          START_LINE: ${{ inputs.start_line || '1' }}
-          MAX_REPOS: ${{ inputs.max_repos || '20' }}
-          bots_token: ${{ secrets.BOTS_TOKEN }}
-          team_chats: ${{ secrets.TEAM_CHATS }}
+          PACK_NAME: ${{ inputs.pack_name }}
+          START_LINE: ${{ inputs.start_line }}
+          MAX_REPOS: ${{ inputs.max_repos }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          chmod +x engine/repo/make-repo-dirs.sh
-          ./engine/repo/make-repo-dirs.sh
+          chmod +x engine/repo/repository-cleaner.sh
+          ./engine/repo/repository-cleaner.sh

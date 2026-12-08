@@ -1,4 +1,4 @@
-name: Pure Repo Dirs
+name: Update Repository Readme
 
 on:
   workflow_dispatch:
@@ -28,38 +28,43 @@ on:
         default: "1"
         type: string
       max_repos:
-        description: "Total Remove"
+        description: "Total Build"
         required: false
         default: "20"
         type: string
-      dry_run:
-        description: "Run Simulation"
+      readme_path:
+        description: "README Path"
         required: false
-        default: "false"
+        default: "README.md"
+        type: string
+      commit_changes:
+        description: "Push Result"
+        required: false
+        default: "true"
         type: choice
         options:
           - "true"
           - "false"
 
-permissions:
-  contents: read
-
 jobs:
-  delete-repos:
+  update-repository-readme:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
-      - name: Run delete batch script
+      - name: Populate README in organization package repositories
         env:
           GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
           github_repo_token: ${{ secrets.ORGZ_TOKEN }}
-          PACK_NAME: ${{ inputs.pack_name }}
-          START_LINE: ${{ inputs.start_line }}
-          MAX_REPOS: ${{ inputs.max_repos }}
-          DRY_RUN: ${{ inputs.dry_run }}
+          PACK_NAME: ${{ inputs.pack_name || 'extra' }}
+          START_LINE: ${{ inputs.start_line || '1' }}
+          MAX_REPOS: ${{ inputs.max_repos || '20' }}
+          README_FILE: ${{ inputs.readme_path || 'README.md' }}
+          COMMIT_CHANGES: ${{ inputs.commit_changes || 'false' }}
+          PYTHONUNBUFFERED: "1"
+          BOTS_TOKEN: ${{ secrets.BOTS_TOKEN }}
+          TEAM_CHATS: ${{ secrets.TEAM_CHATS }}
         run: |
           set -euo pipefail
-          chmod +x engine/repo/pure-repo-dirs.sh
-          ./engine/repo/pure-repo-dirs.sh
+          python3 -u engine/repo/repository-readme.py

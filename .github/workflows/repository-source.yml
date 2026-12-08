@@ -1,4 +1,4 @@
-name: Make Pack list
+name: Update Repository Source
 
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ permissions:
   contents: write
 
 jobs:
-  pool-pack:
+  update-repository-upstream:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -57,7 +57,7 @@ jobs:
             source engine/help/send-tele-sign.sh
           fi
 
-          source engine/pack/pack-pool-name.sh
+          source engine/repo/repository-sources.sh
           export PACK_DIR="${GITHUB_WORKSPACE}/staged/arch"
 
           pack_pool_getall "${PACK_DIR}/core.txt" "${PACK_DIR}/extra.txt" "${PACK_DIR}/cover.txt" "${SYNC_DB}"
