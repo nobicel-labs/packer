@@ -105,13 +105,11 @@ verapol_source_repository_check() {
     echo "--[Step 5] - Verification Success"
     if [[ -n "${GITHUB_ENV:-}" ]]; then
         {
-            printf 'PARENT_PAGES=%s\n' "$target_paths"
-            printf 'distro_file=%s\n'  "$distro_files"
-            printf 'distro_dirs=%s\n'  "$search_paths"
+            printf 'distro_dirs=%s\n' "$target_paths"
+            printf 'distro_file=%s\n' "$distro_files"
         } >> "$GITHUB_ENV"
     fi
 
-    echo "Parent Page: $target_paths"
-    echo "Distro Dirs: $custom_repos"
+    echo "Distro Dirs: $target_paths"
     echo "Distro File: $distro_files"
 }
