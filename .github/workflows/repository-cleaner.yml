@@ -1,4 +1,4 @@
-name: Delete Repository Data
+name: Delete Repository Directory
 
 on:
   workflow_dispatch:
