@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
+# Update Archlinux Repository Package List Outside of Distro Package
+
 
 set -euo pipefail
 

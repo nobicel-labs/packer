@@ -3,6 +3,20 @@ name: Update Repository Sources
 on:
   workflow_dispatch:
     inputs:
+      distro_target:
+        description: "Distro List"
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - "radova-packs"
+          - "ravens-packs"
+      custom_target:
+        description: "Organization"
+        required: false
+        default: ""
+        type: string
       sync_db:
         description: "Sync Database"
         required: false
@@ -42,7 +56,7 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Dump Arch package lists to staged/arch
+      - name: Download Distro Package
         shell: bash
         env:
           SYNC_DB: ${{ inputs.sync_db || 'yes' }}
@@ -53,11 +67,13 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
 
-          if [[ -f engine/help/send-tele-sign.sh ]]; then
-            source engine/help/send-tele-sign.sh
+          if [[ -f engine/help/telegram-notifier.sh ]]; then
+            source engine/help/telegram-notifier.sh
           fi
 
           source engine/repo/repository-sources.sh
+
+
           export PACK_DIR="${GITHUB_WORKSPACE}/staged/arch"
 
           pack_pool_getall "${PACK_DIR}/core.txt" "${PACK_DIR}/extra.txt" "${PACK_DIR}/cover.txt" "${SYNC_DB}"
