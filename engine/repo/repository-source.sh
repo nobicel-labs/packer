@@ -74,7 +74,6 @@ verapol_source_repository_check() {
 
         if [[ "$distro_packs" -eq 200 ]]; then
             target_paths="$search_paths"
-            distro_paths="$search_paths"
             echo "source found at : https://api.github.com/repos/${search_paths}/contents/${target_finds}"
             break
         fi
@@ -108,11 +107,11 @@ verapol_source_repository_check() {
         {
             printf 'PARENT_PAGES=%s\n' "$target_paths"
             printf 'distro_file=%s\n'  "$distro_files"
-            printf 'distro_dirs=%s\n'  "$target_paths"
+            printf 'distro_dirs=%s\n'  "$search_paths"
         } >> "$GITHUB_ENV"
     fi
 
-    echo "parent_page: $target_paths"
-    echo "distro_dirs: $target_paths"
-    echo "distro_file: $distro_files"
+    echo "Parent Page: $target_paths"
+    echo "Distro Dirs: $custom_repos"
+    echo "Distro File: $distro_files"
 }
