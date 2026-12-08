@@ -17,6 +17,11 @@ on:
         required: false
         default: ""
         type: string
+      main_repository:
+        description: "Main Repository"
+        required: false
+        default: ""
+        type: string
       sync_db:
         description: "Update Database"
         required: false
