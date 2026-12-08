@@ -1,4 +1,4 @@
-name: Workflow Cooldown
+name: Workflow Runer Cooldown
 
 on:
   workflow_dispatch:
