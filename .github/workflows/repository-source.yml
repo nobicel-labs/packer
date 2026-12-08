@@ -61,6 +61,10 @@ jobs:
           TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
           TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
         run: |
+
+          # source data
+          tree -a engine
+
           # load source 
           echo "[Runner 1] - Load Source"
           source engine/help/teleram-notifier.sh
