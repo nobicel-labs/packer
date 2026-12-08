@@ -3,7 +3,7 @@ name: Update Repository Sources
 on:
   workflow_dispatch:
     inputs:
-      distro_target:
+      distros_target:
         description: "Distro List"
         required: false
         default: ""
