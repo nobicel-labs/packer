@@ -1,0 +1,129 @@
+name: Update Repository Sources
+
+on:
+  workflow_dispatch:
+    inputs:
+      distros_target:
+        description: "Distro List"
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - "radova-packs"
+          - "ravens-packs"
+      custom_target:
+        description: "Organization"
+        required: false
+        default: ""
+        type: string
+      main_repository:
+        description: "Main Repository"
+        required: false
+        default: ""
+        type: string
+      sync_db:
+        description: "Update Database"
+        required: false
+        default: "yes"
+        type: choice
+        options:
+          - "yes"
+          - "no"
+      commit_changes:
+        description: "Commit Changes"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+permissions:
+  contents: write
+
+jobs:
+  update-repository-upstream:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Defining Upstream Directory
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN   }}
+          DISTRO_ORGAN: ${{ inputs.distros_target }}
+          CUSTOM_ORGAN: ${{ inputs.custom_target }}
+          CUSTOM_REPOS: ${{ inputs.main_repository }}
+          OWNERS_REPOS: ${{ github.repository_owner }}
+        run: |
+          source engine/repo/repository-sources.sh
+          chmod +x engine/repo/repository-sources.sh
+          verapol_source_repository_check
+          
+
+      - name: Mark workspace safe for git
+        shell: bash
+        run: |
+          pacman -Syu --noconfirm --needed git openssh curl ca-certificates
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global pager.branch false
+          git config --global pager.diff false
+          git config --global pager.log false
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download Distro Package
+        shell: bash
+        env:
+          SYNC_DB: ${{ inputs.sync_db || 'yes' }}
+          TELE_TOKEN: ${{ secrets.BOTS_TOKEN }}
+          TELE_GROUP: ${{ secrets.ROOT_CHATS }}
+        run: |
+          set -euo pipefail
+          pacman-key --init
+          pacman-key --populate archlinux
+
+          if [[ -f engine/help/telegram-notifier.sh ]]; then
+            source engine/help/telegram-notifier.sh
+          fi
+
+          source engine/repo/repository-sources.sh
+          verapol_repository_source_create;
+
+          export PACK_DIR="${GITHUB_WORKSPACE}/staged/arch"
+
+          pack_pool_getall "${PACK_DIR}/core.txt" "${PACK_DIR}/extra.txt" "${PACK_DIR}/cover.txt" "${SYNC_DB}"
+          ls -lh "${PACK_DIR}"
+
+          if declare -f send_tele >/dev/null 2>&1; then
+            message=$(printf "PACK POOL NAME READY (staged/arch)\n\ncore.txt: %s\nextra.txt: %s\ncover.txt: %s\nBranch: %s\nRun ID: %s\n" \
+              "$(wc -l < "${PACK_DIR}/core.txt")" \
+              "$(wc -l < "${PACK_DIR}/extra.txt")" \
+              "$(wc -l < "${PACK_DIR}/cover.txt")" \
+              "${GITHUB_REF_NAME}" \
+              "${GITHUB_RUN_ID}")
+            send_tele "$message"
+          fi
+
+      - name: Commit and push staged/arch
+        if: ${{ inputs.commit_changes != 'false' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add staged/arch
+
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan pada staged/arch."
+            exit 0
+          fi
+
+          git config user.name "Al Muhdil Karim"
+          git config user.email "null@yuros.org"
+          git commit -m "chore(staged): update arch package lists"
+
+          target_branch="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+          git pull --rebase --autostash origin "$target_branch" || true
+          git push origin "HEAD:${target_branch}"
