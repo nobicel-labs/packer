@@ -46,7 +46,10 @@ jobs:
   validate-upstream:
     runs-on: ubuntu-latest
     steps:
-      - name: Defining Upstream Directory
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Defining Upstreams
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN   }}
