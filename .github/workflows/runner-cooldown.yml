@@ -1,4 +1,4 @@
-name: Collown Runer
+name: Workflow Cooldown
 
 on:
   workflow_dispatch:
