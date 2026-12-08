@@ -68,11 +68,11 @@ jobs:
           # load source 
           echo "[Runner 1] - Load Source"
           source engine/help/telegram-notifier.sh
-          source engine/repo/repository-sources.sh
+          source engine/repo/repository-source.sh
 
           # prepare source 
           echo "[Runner 2] - Preparing Source"
-          chmod +x engine/repo/repository-sources.sh
+          chmod +x engine/repo/repository-source.sh
 
           # execute source 
           echo "[Runner 3] - Preparing Source"
