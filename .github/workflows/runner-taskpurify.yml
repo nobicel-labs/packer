@@ -1,4 +1,4 @@
-name: Workflow Runer Purelogs
+name: Workflow History Cleansing
 
 on:
   # Bisa dijalankan manual lewat tombol di GitHub
