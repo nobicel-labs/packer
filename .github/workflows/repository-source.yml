@@ -67,7 +67,7 @@ jobs:
 
           # load source 
           echo "[Runner 1] - Load Source"
-          source engine/help/teleram-notifier.sh
+          source engine/help/telegram-notifier.sh
           source engine/repo/repository-sources.sh
 
           # prepare source 
