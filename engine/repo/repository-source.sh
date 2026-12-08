@@ -17,8 +17,8 @@ verapol_source_repository_check() {
     local distro_packs=""
     local target_paths=""
 
-    local distro_dirs="/source"
-    local distro_file="/source/distro.txt"
+    local distro_dirs="/sources"
+    local distro_file="/sources/distro.txt"
     local apis_target="${distro_file#/}"
 
     # 1. distros_target + main_repository
