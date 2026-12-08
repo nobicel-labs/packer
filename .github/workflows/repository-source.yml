@@ -3,7 +3,7 @@ name: Update Repository Sources
 on:
   workflow_dispatch:
     inputs:
-      distros_target:
+      distro_target:
         description: "Distro List"
         required: false
         default: ""
@@ -17,8 +17,8 @@ on:
         required: false
         default: ""
         type: string
-      main_repository:
-        description: "Main Repository"
+      custom_source:
+        description: "Source Directory"
         required: false
         default: "source"
         type: string
@@ -52,11 +52,11 @@ jobs:
       - name: Defining Upstreams
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN   }}
-          CUSTOM_ORGAN: ${{ inputs.custom_target }}
-          DISTRO_ORGAN: ${{ inputs.distros_target }}
-          CUSTOM_REPOS: ${{ inputs.main_repository }}
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
           OWNERS_REPOS: ${{ github.repository_owner }}
+          CUSTOM_ORGAN: ${{ inputs.custom_target }}
+          DISTRO_ORGAN: ${{ inputs.distro_target }}
+          CUSTOM_REPOS: ${{ inputs.custom_source }}
           TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
           TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
           TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}

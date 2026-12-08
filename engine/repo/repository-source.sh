@@ -25,11 +25,28 @@ verapol_source_repository_check() {
         candidates+=("${distro_organ}/${custom_repos}")
     fi
 
+    if [[ -n "$distro_organ" ]]; then
+        candidates+=("${distro_organ}/${distro_organ}.github.io")
+    fi
+
+    if [[ -n "$distro_organ" ]]; then
+        candidates+=("${distro_organ}/packers")
+    fi
+
     # 2. custom_target + main_repository
     echo "--[Step 2] - Pool Condition 2"
     if [[ -n "$custom_organ" && -n "$custom_repos" ]]; then
         candidates+=("${custom_organ}/${custom_repos}")
     fi
+
+    if [[ -n "$custom_organ" ]]; then
+        candidates+=("${custom_organ}/${custom_organ}.github.io")
+    fi
+
+    if [[ -n "$custom_organ" ]]; then
+        candidates+=("${custom_organ}/packers")
+    fi
+
 
     # 3. current organization/user + main_repository
     echo "--[Step 3] - Pool Condition 3"
@@ -37,19 +54,16 @@ verapol_source_repository_check() {
         candidates+=("${owners_repos}/${custom_repos}")
     fi
 
-    # 4. current organization/user + <owner>.github.io
-    echo "--[Step 4] - Pool Condition 4"
     if [[ -n "$owners_repos" ]]; then
         candidates+=("${owners_repos}/${owners_repos}.github.io")
     fi
 
-    # 5. current organization/user + geraldo
-    echo "--[Step 5] - Pool Condition 5"
     if [[ -n "$owners_repos" ]]; then
         candidates+=("${owners_repos}/packers")
     fi
 
-    echo "--[Step 6] - Validation Pool Resource"
+
+    echo "--[Step 4] - Validation Pool Resource"
     for search_paths in "${candidates[@]}"; do
 
         echo "testing at : https://api.github.com/repos/${search_paths}/contents/${target_finds}"
@@ -65,7 +79,7 @@ verapol_source_repository_check() {
         fi
     done
 
-    echo "--[Step 7] - Sent Error Notification"
+    echo "--[Step 5] - Sent Error Notification"
     if [[ -z "$target_paths" ]]; then
         local fail_actor="${owners_repos:-${custom_organ:-${distro_organ:-unknown}}}"
         local fail_title="${fail_actor} SOURCE BUILD FAILED"
@@ -79,7 +93,7 @@ verapol_source_repository_check() {
             "${GITHUB_WORKFLOW:-Update Repository Sources}" \
             "${GITHUB_RUN_NUMBER:-0}")
 
-        echo "::error::${fail_title}: ${distro_file} not found in any candidate repository." >&2
+        echo "::error::${fail_title}: ${distro_files} not found in any candidate repository." >&2
 
         if declare -F send_telegram_nofitication >/dev/null 2>&1; then
             send_telegram_nofitication "$fail_body" || true
@@ -88,16 +102,16 @@ verapol_source_repository_check() {
         return 1
     fi
 
-    echo "--[Step 7] - Verification Success"
+    echo "--[Step 5] - Verification Success"
     if [[ -n "${GITHUB_ENV:-}" ]]; then
         {
             printf 'PARENT_PAGES=%s\n' "$target_paths"
-            printf 'distro_file=%s\n' "$distro_files"
-            printf 'distro_dirs=%s\n' "$distro_dirs"
+            printf 'distro_file=%s\n'  "$distro_files"
+            printf 'distro_dirs=%s\n'  "$distro_dirs"
         } >> "$GITHUB_ENV"
     fi
 
-    echo "Selected PARENT_PAGES: $target_paths"
-    echo "distro_dirs: $custom_repos"
-    echo "distro_file: $distro_file"
+    echo "Parent Page: $target_paths"
+    echo "Distro dirs: $custom_repos"
+    echo "Distro file: $distro_files"
 }

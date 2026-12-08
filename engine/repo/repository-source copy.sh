@@ -12,51 +12,68 @@ verapol_source_repository_check() {
 
     candidates=()
 
-          # 1. distros_target + main_repository
-          if [ -n "$DISTROS_TARGET" ] && [ -n "$MAIN_REPO" ]; then
+        # 1. distro target
+        if [ -n "$DISTROS_TARGET" ] && [ -n "$MAIN_REPO" ]; then
             candidates+=("${DISTROS_TARGET}/${MAIN_REPO}")
-          fi
+        fi
 
-          # 2. custom_target + main_repository
-          if [ -n "$CUSTOM_TARGET" ] && [ -n "$MAIN_REPO" ]; then
+        if [ -n "$DISTROS_TARGET" ]; then
+            candidates+=("${DISTROS_TARGET}/${DISTROS_TARGET}.github.io")
+        fi
+
+        if [ -n "$DISTROS_TARGET" ]; then
+            candidates+=("${DISTROS_TARGET}/packers")
+        fi
+
+
+        # 2. custom_target
+        if [ -n "$CUSTOM_TARGET" ] && [ -n "$MAIN_REPO" ]; then
             candidates+=("${CUSTOM_TARGET}/${MAIN_REPO}")
-          fi
+        fi
 
-          # 3. current organization/user + main_repository
-          if [ -n "$OWNER" ] && [ -n "$MAIN_REPO" ]; then
+        if [ -n "$CUSTOM_TARGET" ]; then
+            candidates+=("${CUSTOM_TARGET}/${MAIN_REPO}.github.io")
+        fi
+
+        if [ -n "$CUSTOM_TARGET" ]; then
+            candidates+=("${CUSTOM_TARGET}/packers")
+        fi
+
+
+        # 3. current organization/user + main_repository
+        if [ -n "$OWNER" ] && [ -n "$MAIN_REPO" ]; then
             candidates+=("${OWNER}/${MAIN_REPO}")
-          fi
+        fi
 
-          # 4. current organization/user + <owner>.github.io
-          if [ -n "$OWNER" ]; then
+        if [ -n "$OWNER" ]; then
             candidates+=("${OWNER}/${OWNER}.github.io")
-          fi
+        fi
 
-          # 5. current organization/user + geraldo
-          if [ -n "$OWNER" ]; then
-            candidates+=("${OWNER}/geraldo")
-          fi
+        if [ -n "$OWNER" ]; then
+            candidates+=("${OWNER}/packers")
+        fi
 
-          SELECTED=""
-          for target in "${candidates[@]}"; do
+        SELECTED=""
+        for target in "${candidates[@]}"; do
+
             FILE_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
-              -H "Accept: application/vnd.github+json" \
-              -H "Authorization: Bearer $GITHUB_TOKEN" \
-              "https://api.github.com/repos/${target}/contents/source/distro.txt")
+                -H "Accept: application/vnd.github+json" \
+                -H "Authorization: Bearer $GITHUB_TOKEN" \
+                "https://api.github.com/repos/${target}/contents/source/distro.txt")
 
             if [ "$FILE_CODE" -eq 200 ]; then
-              SELECTED="$target"
-              break
+                SELECTED="$target"
+                break
             fi
-          done
+        done
 
-          if [ -z "$SELECTED" ]; then
+        if [ -z "$SELECTED" ]; then
             echo "::error::Tidak ada repository kandidat yang memiliki file source/distro.txt."
             exit 1
-          fi
+        fi
 
-          echo "PARENT_PAGES=$SELECTED" >> "$GITHUB_ENV"
-          echo "PARENT_PAGES terpilih (memiliki source/distro.txt): $SELECTED"
+        echo "PARENT_PAGES=$SELECTED" >> "$GITHUB_ENV"
+        echo "PARENT_PAGES terpilih (memiliki source/distro.txt): $SELECTED"
 }
 
 
