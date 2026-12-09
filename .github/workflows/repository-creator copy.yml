@@ -1,0 +1,58 @@
+name: Create Repostory Directory
+
+on:
+  workflow_dispatch:
+    inputs:
+      gh_org:
+        description: "Organization"
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - "radova-packs"
+          - "ravens-packs"
+      pack_name:
+        description: "Package Group"
+        required: true
+        default: "extra"
+        type: choice
+        options:
+          - "all"
+          - "core"
+          - "extra"
+          - "radova"
+      start_line:
+        description: "Starting From"
+        required: false
+        default: "1"
+        type: string
+      max_repos:
+        description: "Total Build"
+        required: false
+        default: "20"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  create-repository:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run batch script
+        env:
+          GH_ORG: ${{ inputs.gh_org || github.repository_owner }}
+          github_repo_token: ${{ secrets.ORGZ_TOKEN }}
+          PACK_NAME: ${{ inputs.pack_name || 'extra' }}
+          START_LINE: ${{ inputs.start_line || '1' }}
+          MAX_REPOS: ${{ inputs.max_repos || '20' }}
+          bots_token: ${{ secrets.BOTS_TOKEN }}
+          team_chats: ${{ secrets.TEAM_CHATS }}
+        run: |
+          set -euo pipefail
+          chmod +x engine/repo/repository-creator.sh
+          ./engine/repo/repository-creator.sh

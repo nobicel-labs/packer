@@ -35,6 +35,11 @@ _verapol_filter_package_distro() {
     rm -f "$temp_repo" "$temp_dist"
 }
 
+verapol_source_repository_block() {
+
+    local core_dirs="${DISTRO_DIRS:-}"
+    echo $core_dirs
+}
 
 verapol_source_repository_check() {
 

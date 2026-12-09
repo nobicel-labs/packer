@@ -1,10 +1,11 @@
 name: Create Repostory Directory
 
+
 on:
   workflow_dispatch:
     inputs:
-      gh_org:
-        description: "Organization"
+      distro_target:
+        description: "Distro List"
         required: false
         default: ""
         type: choice
@@ -12,23 +13,32 @@ on:
           - ""
           - "radova-packs"
           - "ravens-packs"
-      pack_name:
+      custom_target:
+        description: "Organization"
+        required: false
+        default: ""
+        type: string
+      package_group:
         description: "Package Group"
         required: true
         default: "extra"
         type: choice
         options:
-          - "all"
-          - "core"
+          - "based"
           - "extra"
-          - "radova"
+          - "distro"
+      custom_source:
+        description: "Source Directory"
+        required: false
+        default: "source"
+        type: string
       start_line:
         description: "Starting From"
         required: false
         default: "1"
         type: string
-      max_repos:
-        description: "Total Build"
+      limit_process:
+        description: "Limite Create"
         required: false
         default: "20"
         type: string
