@@ -119,14 +119,23 @@ jobs:
           chmod +x engine/main/taskrun-makeindex.sh
           mkdir -p /tmp/verapol-out
 
-          # populate cores 
+          # populate cores package list
           echo "[Runner Step 3] - Preparing Source"
           verapol_source_repository_cores "/tmp/verapol-out/corest.txt"
 
-          # populate extra
+          # populate extra package list
           echo "[Runner Step 4] - Preparing Source"
           verapol_source_repository_auxil "/tmp/verapol-out/auxile.txt"
 
-          # push to target repo
+          # push package list to source
           echo "[Runner Step 5] - Push to Target Repository"
           verapol_commit_repository_data "/tmp/verapol-out/corest.txt" "/tmp/verapol-out/auxile.txt"
+
+
+          # create corest.db
+
+
+          # create auxile.db
+
+
+          $ push db to hooker directory
