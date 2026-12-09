@@ -1,4 +1,8 @@
+## register rodova repository
+
+```
 vim /etc/pacman.conf
+```
 
 ```
 [corest]
@@ -12,6 +16,7 @@ Server = https://packer.radova.org/hooker/$arch
 Include = /etc/pacman.d/auxile
 ```
 
+## register rodova corest mirror
 
 ```
 vim /etc/pacman.d/corest
@@ -30,9 +35,9 @@ Server = https://mirror.lty.me/archlinux/core/os/$arch
 Server = https://mirror.hackingandmacking.com/archlinux/core/os/$arch
 Server = https://mirror.23m.com/archlinux/core/os/$arch
 Server = https://archlinux.za.mirror.pkgbuild.com/core/os/$arch
-````
+```
 
-
+## register rodova auxile mirror
 ```
 vim /etc/pacman.d/auxile
 ```
