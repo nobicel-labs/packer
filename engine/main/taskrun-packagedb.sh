@@ -12,7 +12,7 @@ verapol_source_repository_check() {
     local custom_repos="${CUSTOM_REPOS:-}"
     local owners_repos="${OWNERS_REPOS:-}"
     local github_token="${GITHUB_TOKEN:-}"
-    local distro_files="$custom_repos/based.txt"
+    local distro_files="$custom_repos/refine.txt"
     local search_paths=""
     local distro_packs=""
     local target_paths=""
