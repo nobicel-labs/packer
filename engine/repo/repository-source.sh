@@ -38,9 +38,8 @@ _verapol_filter_package_distro() {
 
 _verapol_source_repository_block() {
 
-    local core_dirs="${DISTRO_DIRS:-}"
     echo 'TESTIN CORE DIRS'
-    echo $core_dirs
+    echo $1
 }
 
 
@@ -169,8 +168,9 @@ verapol_source_repository_check() {
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
     printf '%s\n' "$distro_items"
+    
 
-    _verapol_source_repository_block
+    _verapol_source_repository_block $target_paths
 }
 
 
