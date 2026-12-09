@@ -75,7 +75,7 @@ jobs:
           # load source 
           echo "[Runner Step 1] - Load Source"
           source engine/help/telegram-notifier.sh
-          source engine/main/taskrun-indexrepo.sh
+          source engine/main/taskrun-makeindex.sh
 
           # prepare source 
           echo "[Runner Step 2] - Preparing Source"
@@ -113,7 +113,7 @@ jobs:
           # load source 
           echo "[Runner Step 1] - Load Source"
           source engine/help/telegram-notifier.sh
-          source engine/main/taskrun-indexrepo.sh
+          source engine/main/taskrun-makeindex.sh
 
           # prepare source 
           echo "[Runner Step 2] - Preparing Source"
