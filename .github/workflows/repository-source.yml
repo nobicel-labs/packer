@@ -32,15 +32,6 @@ on:
         required: false
         default: ""
         type: string
-      sync_db:
-        description: "Update Database"
-        required: false
-        default: "yes"
-        type: choice
-        options:
-          - "yes"
-          - "no"
-          
       commit_changes:
         description: "Commit Changes"
         required: false
