@@ -53,11 +53,13 @@ _verapol_source_repository_block() {
     local filter_files="$custom_repos/filter.txt"
    
     echo "--[Step 5] - Fetching Distro Package List"
+     echo  "https://api.github.com/repos/${target_paths}/contents/${filter_files}"
     filter_items=$(curl -fsSL \
         -H "Accept: application/vnd.github.raw+json" \
         ${github_token:+-H "Authorization: Bearer ${github_token}"} \
         "https://api.github.com/repos/${target_paths}/contents/${filter_files}")
 
+   
     if [[ -z "${filter_items//[[:space:]]/}" ]]; then
         echo "::warning::Filter file (${filter_files}) in ${target_paths} is empty." >&2
         return 0
