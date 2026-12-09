@@ -92,6 +92,23 @@ permissions:
 jobs:
   prepare-matrix:
     runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.GITHUB_TOKEN }}
+      TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
+      POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      README_PATHS: ${{ inputs.readme_source || 'README.md' }}
+      ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
+      RELASE_FORCE: ${{ inputs.force_release || 'false' }}
+      PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
+      MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
+      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
+      BUILDS_FROMS: ${{ inputs.building_from || '1' }}
+      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+      TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
+      TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
+      TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
     outputs:
       skip_build: ${{ steps.prebuild_pool.outputs.skip_build }}
       pack_count: ${{ steps.prebuild_pool.outputs.pack_count }}
@@ -103,23 +120,6 @@ jobs:
 
       - name: Prepare Conditional
         id: prebuild_pool
-        env:
-          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-          TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
-          POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-          CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
-          CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
-          README_PATHS: ${{ inputs.readme_source || 'README.md' }}
-          ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
-          RELASE_FORCE: ${{ inputs.force_release || 'false' }}
-          PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
-          MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
-          CUSTOM_REPOS: ${{ inputs.custom_source }}
-          BUILDS_FROMS: ${{ inputs.building_from }}
-          RELEAS_MODEL: ${{ inputs.release_model }}
-          TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
-          TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
-          TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
         run: |
           set -euo pipefail
           trap 'echo "::error::Failed at line ${BASH_LINENO[0]}: ${BASH_COMMAND}"' ERR
@@ -130,8 +130,6 @@ jobs:
         id: matrix_slice
         env:
           PACKAG_LISTS: ${{ steps.prebuild_pool.outputs.pack_build }}
-          MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
-          BUILDS_FROMS: ${{ inputs.building_from || '1' }}
         run: |
           set -euo pipefail
           source engine/repo/repostory-matrixer.sh
@@ -141,6 +139,24 @@ jobs:
     needs: prepare-matrix
     if: ${{ needs.prepare-matrix.outputs.skip_build != 'true' && needs.prepare-matrix.outputs.matrix_items != '[]' }}
     runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
+      POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+      README_PATHS: ${{ inputs.readme_source || 'README.md' }}
+      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
+      ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
+      RELASE_FORCE: ${{ inputs.force_release || 'false' }}
+      PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
+      MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
+      BUILDS_FROMS: ${{ inputs.building_from || '1' }}
+      TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
+      TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
+      TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+      PACKAG_NAMES: ${{ matrix.package }}
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJson(needs.prepare-matrix.outputs.matrix_limit) }}
@@ -152,50 +168,28 @@ jobs:
 
       - name: 1. Cloning repository
         id: step_clone
-        env:
-          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-          TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
-          POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-          PACKAG_NAMES: ${{ matrix.package }}
         run: |
           set -euo pipefail
           echo "create repository"
 
       - name: 2. Create readme
         id: step_readme
-        env:
-          CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
-          CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
-          README_PATHS: ${{ inputs.readme_source || 'README.md' }}
-          PACKAG_NAMES: ${{ matrix.package }}
-          PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
-          ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
-          RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
         run: |
           set -euo pipefail
           echo "create readme"
 
       - name: 3. Compile packe
         id: step_compile
-        env:
-          PACKAG_NAMES: ${{ matrix.package }}
-          ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
-          RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
-          RELASE_FORCE: ${{ inputs.force_release || 'false' }}
         run: |
           set -euo pipefail
           echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELASE_FORCE})"
 
       - name: 4. Register package name to replist.txt
+        id: step_replist
         if: ${{ steps.step_clone.outcome == 'success' && steps.step_readme.outcome == 'success' && steps.step_compile.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-          TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
-          CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
-          PACKAG_NAMES: ${{ matrix.package }}
         run: |
           set -euo pipefail
-          source engine/repo/repository-repllist.sh
+          source engine/repo/repostory-matrixer.sh
           verapol_matrix_repository_replist
 
   dispatch-cooldown:
@@ -204,18 +198,25 @@ jobs:
       - matrix-runners
     if: ${{ always() && needs.prepare-matrix.result == 'success' && needs.prepare-matrix.outputs.skip_build != 'true' && needs.matrix-runners.result == 'success' }}
     runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.CORE_TOKEN }}
+      TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
+      POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      README_PATHS: ${{ inputs.readme_source || 'README.md' }}
+      ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
+      RELASE_FORCE: ${{ inputs.force_release || 'false' }}
+      PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
+      MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
+      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
+      BUILDS_FROMS: ${{ inputs.building_from || '1' }}
+      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+      TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
+      TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
+      TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
     steps:
       - name: Dispatch taskrun-cooldowns.yml
-        env:
-          GITHUB_TOKEN: ${{ secrets.CORE_TOKEN }}
-          TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
-          PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
-          MATRIX_RUNER: ${{ inputs.matrix_runers || '20' }}
-          BUILDS_FROMS: ${{ inputs.building_from || '1' }}
-          RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
-          ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
-          CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
-          CUSTOM_POSTU: ${{ inputs.custom_postur || '' }}
         run: |
           set -euo pipefail
           next_counts=$((BUILDS_FROMS + MATRIX_RUNER))
@@ -224,10 +225,10 @@ jobs:
             "$RELEAS_MODEL" \
             "$ARCHIE_MODEL" \
             "$PACKAG_GROUP" \
-            "$next_counts" \
+            "$next_counts"  \
             "$MATRIX_RUNER" \
             "$CUSTOM_REPOS" \
-            "$CUSTOM_POSTU")
+            "$POSTUR_REPOS")
 
           gh workflow run taskrun-cooldowns.yml \
             --repo "${GITHUB_REPOSITORY}" \

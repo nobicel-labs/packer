@@ -6,6 +6,7 @@ set -euo pipefail
 
 
 verapol_matrix_repository_replist() {
+
     local tgt_owner="${TARGET_ORGAN:-}"
     local src_names="${CUSTOM_REPOS:-source}"
     local pkg_title="${PACKAG_NAMES:-}"
@@ -21,10 +22,10 @@ verapol_matrix_repository_replist() {
     local put_payld=""
     local put_resps=""
     local sha_value=""
-    local -a cand_list=()
     local step_loop=0
     local max_retry=8
     local wait_time=1
+    local -a cand_list=()
 
     if [[ -z "$pkg_title" ]]; then
         echo "::error::PACKAG_NAMES is empty; cannot register to replist.txt" >&2
@@ -68,6 +69,7 @@ verapol_matrix_repository_replist() {
     fi
 
     for (( step_loop = 1; step_loop <= max_retry; step_loop++ )); do
+    
         cur_lists=""
         sha_value=""
 
