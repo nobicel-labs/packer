@@ -195,7 +195,7 @@ jobs:
           PACKAG_NAMES: ${{ matrix.package }}
         run: |
           set -euo pipefail
-          source engine/repo/repostory-matrixer.sh
+          source engine/repo/repository-repllist.sh
           verapol_matrix_repository_replist
 
   dispatch-cooldown:
