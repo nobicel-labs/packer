@@ -27,14 +27,12 @@ verapol_source_repository_pools() {
 
     printf '%s\n' "$pack_listess" \
         | tr -d '\r' \
-        | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-        | grep -v '^$' \
+        | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' \
         | LC_ALL=C sort -u > "$pack_filters"
 
     printf '%s\n' "$repo_listess" \
         | tr -d '\r' \
-        | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-        | grep -v '^$' \
+        | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' \
         | LC_ALL=C sort -u > "$repo_filters"
 
     # Keep only packages in pack_listess that are not yet registered in repo_listess
@@ -94,8 +92,8 @@ verapol_source_repository_lists() {
     local search_paths=""
     local distro_packs=""
     local target_paths=""
-    local packs_lists=""
-    local repos_lists=""
+    local packs_lister=""
+    local repos_lister=""
     local packer_finds="${distro_files#/}"
     local repost_finds="${distro_repos#/}"
 
@@ -135,36 +133,36 @@ verapol_source_repository_lists() {
     fi
 
     echo "--[Step 5] - Fetching Distro Package Group"
-    packs_lists=$(curl -fsSL \
+    packs_lister=$(curl -fsSL \
         -H "Accept: application/vnd.github.raw+json" \
         ${github_token:+-H "Authorization: Bearer ${github_token}"} \
         "https://api.github.com/repos/${target_paths}/contents/${packer_finds}")
 
-    if [[ -z "${packs_lists//[[:space:]]/}" ]]; then
+    if [[ -z "${packs_lister//[[:space:]]/}" ]]; then
         echo "::error::Target file (${distro_files}) in ${target_paths} is empty." >&2
         return 1
     fi
 
     echo "--[Step 6] - Fetching Distro Repolist"
-    repos_lists=$(curl -sSL \
+    repos_lister=$(curl -sSL \
         -H "Accept: application/vnd.github.raw+json" \
         ${github_token:+-H "Authorization: Bearer ${github_token}"} \
         "https://api.github.com/repos/${target_paths}/contents/${repost_finds}" || true)
 
-    if [[ "$repos_lists" == *"\"message\":"* && "$repos_lists" == *"\"status\":"* ]]; then
+    if [[ "$repos_lister" == *"\"message\":"* && "$repos_lister" == *"\"status\":"* ]]; then
         echo "Info: Target file (${distro_repos}) not found in ${target_paths}, treating registered repo list as empty."
-        repos_lists=""
-    elif [[ -z "${repos_lists//[[:space:]]/}" ]]; then
+        repos_lister=""
+    elif [[ -z "${repos_lister//[[:space:]]/}" ]]; then
         echo "Info: Target file (${distro_repos}) in ${target_paths} is empty, treating registered repo list as empty."
-        repos_lists=""
+        repos_lister=""
     fi
 
     echo "--[Step 6] - Distro Environment Registration"
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
-    printf '%s\n' "$packs_lists"
+    printf '%s\n' "$packs_lister"
     echo "Distro Repo:"
-    printf '%s\n' "$repos_lists"
+    printf '%s\n' "$repos_lister"
 
-    verapol_source_repository_pools "$target_paths" "$packs_lists" "$repos_lists"
+    verapol_source_repository_pools "$target_paths" "$packs_lister" "$repos_lister"
 }
