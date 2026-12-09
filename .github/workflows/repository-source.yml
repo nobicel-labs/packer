@@ -22,6 +22,16 @@ on:
         required: false
         default: "source"
         type: string
+      custom_users:
+        description: "Author Name"
+        required: false
+        default: "almuhdilkarim"
+        type: string
+      custom_email:
+        description: "Author Email"
+        required: false
+        default: "null@yuros.org"
+        type: string
       sync_db:
         description: "Update Database"
         required: false
@@ -30,6 +40,7 @@ on:
         options:
           - "yes"
           - "no"
+          
       commit_changes:
         description: "Commit Changes"
         required: false
@@ -45,6 +56,9 @@ permissions:
 jobs:
   validate-upstream:
     runs-on: ubuntu-latest
+    outputs:
+      distro_dirs: ${{ steps.upstreams.outputs.distro_dirs }}
+      distro_pack: ${{ steps.upstreams.outputs.distro_pack }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -77,3 +91,50 @@ jobs:
           # execute source 
           echo "[Runner 3] - Preparing Source"
           verapol_source_repository_check
+
+  populate-package:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+    
+      - name: Generate Distropack
+        shell: bash
+        env:
+          GITHUB_KEYS: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          DISTRO_DIRS: ${{ needs.validate-upstream.outputs.distro_dirs }}
+          DISTRO_PACK: ${{ needs.validate-upstream.outputs.distro_pack }}
+          AUTHOR_MAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
+          AUTHOR_NAME: ${{ inputs.custom_users || 'almuhdilkarim' }}
+          COMMIT_NOWS: ${{ inputs.commit_changes }}
+          CUSTOM_REPO: ${{ inputs.custom_source }}
+        run: |
+          pacman -Syu --noconfirm --needed bash ca-certificates coreutils grep pacman
+
+          # source data
+          tree -a engine
+
+          # load source 
+          echo "[Runner 1] - Load Source"
+          source engine/help/telegram-notifier.sh
+          source engine/repo/repository-source.sh
+
+          # prepare source 
+          echo "[Runner 2] - Preparing Source"
+          chmod +x engine/repo/repository-source.sh
+          mkdir -p /tmp/verapol-out "/tmp/verapol-out/based.txt"
+
+          # populate cores 
+          echo "[Runner 3] - Preparing Source"
+          verapol_source_repository_cores "/tmp/verapol-out/extra.txt"
+
+          # populate extra
+          echo "[Runner 4] - Preparing Source"
+          verapol_source_repository_extra
+
+          # push to target repo
+          echo "[Runner 5] - Push to Target Repository"
+          verapol_commit_repository_data "/tmp/verapol-out/based.txt" "/tmp/verapol-out/extra.txt"
+
+

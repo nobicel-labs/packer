@@ -5,6 +5,37 @@
 set -euo pipefail
 
 
+_verapol_filter_package_distro() {
+
+    local repo_name="$1"
+    local outs_file="$2"
+    local core_pack="${DISTRO_PACK:-}"
+
+    local temp_repo
+    local temp_dist
+    temp_repo="$(mktemp)"
+    temp_dist="$(mktemp)"
+
+
+    pacman -Sy --noconfirm >/dev/null
+    pacman -Slq "$repo_name" | LC_ALL=C sort -u > "$temp_repo"
+
+    if [[ -n "${core_pack//[[:space:]]/}" ]]; then
+        printf '%s\n' "$core_pack" \
+            | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+            | grep -v '^$' \
+            | LC_ALL=C sort -u > "$temp_dist"
+    else
+        : > "$temp_dist"
+    fi
+
+    # Ambil paket yang ada di repo Arch ($temp_repo) tapi TIDAK ada di DISTRO_PACK ($temp_dist)
+    LC_ALL=C comm -23 "$temp_repo" "$temp_dist" > "$outs_file"
+
+    rm -f "$temp_repo" "$temp_dist"
+}
+
+
 verapol_source_repository_check() {
 
     local -a candidates=()
@@ -116,16 +147,102 @@ verapol_source_repository_check() {
 
     echo "--[Step 6] - Environtment Registration"
 
-    if [[ -n "${GITHUB_ENV:-}" ]]; then
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         local eof_marker="EOF_DISTRO_${RANDOM}_${RANDOM}"
         {
             printf 'distro_dirs=%s\n' "$target_paths"
             printf 'distro_pack<<%s\n%s\n%s\n' "$eof_marker" "$distro_items" "$eof_marker"
-        } >> "$GITHUB_ENV"
+        } >> "$GITHUB_OUTPUT"
     fi
 
     echo "--[Step 7] - Data Verification"
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
     printf '%s\n' "$distro_items"
+}
+
+
+verapol_source_repository_cores() {
+
+    local outs_file="${1:-based.txt}"
+    _verapol_filter_package_distro "core" "$outs_file"
+    echo "Populated [core] outside DISTRO_PACK: $(wc -l < "$outs_file") packages -> $outs_file"
+}
+
+
+verapol_source_repository_extra() {
+
+    local outs_file="${1:-extra.txt}"
+    _verapol_filter_package_distro "extra" "$outs_file"
+    echo "Populated [extra] outside DISTRO_PACK: $(wc -l < "$outs_file") packages -> $outs_file"
+}
+
+
+verapol_commit_repository_data() {
+
+    local based_file="$1"
+    local extra_file="$2"
+    local packs_repo="${DISTRO_DIRS:-}"
+    local packs_path="${CUSTOM_REPOS:-${CUSTOM_REPO:-source}}"
+    local repos_keys="${GITHUB_TOKEN:-${GITHUB_KEYS:-}}"
+    local commit_now="${COMMIT_CHANGES:-${COMMIT_NOWS:-true}}"
+
+    if [[ "$commit_now" != "true" ]]; then
+        echo "Skipping commit/push because commit_changes is '$commit_now'."
+        return 0
+    fi
+
+    if [[ -z "$packs_repo" ]]; then
+        echo "::error::DISTRO_DIRS (target repository) is empty." >&2
+        return 1
+    fi
+
+    if [[ -z "$repos_keys" ]]; then
+        echo "::error::GITHUB_TOKEN / GITHUB_KEYS is empty; cannot push to ${packs_repo}." >&2
+        return 1
+    fi
+
+    local clean_path="${packs_path#/}"
+    clean_path="${clean_path%/}"
+
+    if [[ -z "$clean_path" ]]; then
+        clean_path="source"
+    fi
+
+    local author_name="${AUTHOR_NAME:-${AUTHOR_NAME:-almuhdilkarim}}"
+    local author_mail="${AUTHOR_MAIL:-${AUTHOR_MAIL:-null@yuros.org}}"
+
+    if [[ -z "${author_name//[[:space:]]/}" ]]; then
+        author_name="almuhdilkarim"
+    fi
+    if [[ -z "${author_mail//[[:space:]]/}" ]]; then
+        author_mail="null@yuros.org"
+    fi
+
+    local work_dirs
+    work_dirs="$(mktemp -d)"
+
+    git clone --depth=1 "https://x-access-token:${repos_keys}@github.com/${packs_repo}.git" "$work_dirs/repo"
+
+    mkdir -p "$work_dirs/repo/${clean_path}"
+    cp -f "$based_file" "$work_dirs/repo/${clean_path}/based.txt"
+    cp -f "$extra_file" "$work_dirs/repo/${clean_path}/extra.txt"
+
+    (
+        cd "$work_dirs/repo"
+        git config user.name  "$author_name"
+        git config user.email "$author_mail"
+
+        git add "${clean_path}/based.txt" "${clean_path}/extra.txt"
+
+        if git diff --cached --quiet; then
+            echo "No changes in based.txt or extra.txt for ${packs_repo}."
+        else
+            git commit -m "chore(${clean_path}): update based.txt and extra.txt outside distro pack"
+            git push origin HEAD
+            echo "Pushed based.txt and extra.txt to ${packs_repo} (${clean_path}/)."
+        fi
+    )
+
+    rm -rf "$work_dirs"
 }
