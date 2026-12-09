@@ -274,14 +274,10 @@ verapol_source_archlinux_checks() {
 
     echo "--[Step 6] - Refine Environment Registration"
 
-    verapol_target_path="$target_paths"
-    verapol_refine_pack="$refine_items"
-    export verapol_target_path verapol_refine_pack
-
     echo "--[Step 6] - Refine Environment Validation"
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
-    printf '%s\n' "$distro_items"
+    printf '%s\n' "$refine_items"
 
 
     verapol_source_archlinux_corest $target_paths $refine_items
