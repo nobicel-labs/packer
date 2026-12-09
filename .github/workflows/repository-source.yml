@@ -81,16 +81,16 @@ jobs:
           tree -a engine
 
           # load source 
-          echo "[Runner 1] - Load Source"
+          echo "[Runner Step 1] - Load Source"
           source engine/help/telegram-notifier.sh
           source engine/repo/repository-source.sh
 
           # prepare source 
-          echo "[Runner 2] - Preparing Source"
+          echo "[Runner Step 2] - Preparing Source"
           chmod +x engine/repo/repository-source.sh
 
           # execute source 
-          echo "[Runner 3] - Preparing Source"
+          echo "[Runner Step 3] - Preparing Source"
           verapol_source_repository_check
 
   populate-package:
@@ -118,23 +118,23 @@ jobs:
           tree -a engine
 
           # load source 
-          echo "[Runner 1] - Load Source"
+          echo "[Runner Step 1] - Load Source"
           source engine/help/telegram-notifier.sh
           source engine/repo/repository-source.sh
 
           # prepare source 
-          echo "[Runner 2] - Preparing Source"
+          echo "[Runner Step 2] - Preparing Source"
           chmod +x engine/repo/repository-source.sh
           mkdir -p /tmp/verapol-out
 
           # populate cores 
-          echo "[Runner 3] - Preparing Source"
+          echo "[Runner Step 3] - Preparing Source"
           verapol_source_repository_cores "/tmp/verapol-out/based.txt"
 
           # populate extra
-          echo "[Runner 4] - Preparing Source"
+          echo "[Runner Step 4] - Preparing Source"
           verapol_source_repository_extra "/tmp/verapol-out/extra.txt"
 
           # push to target repo
-          echo "[Runner 5] - Push to Target Repository"
+          echo "[Runner Step 5] - Push to Target Repository"
           verapol_commit_repository_data "/tmp/verapol-out/based.txt" "/tmp/verapol-out/extra.txt"
