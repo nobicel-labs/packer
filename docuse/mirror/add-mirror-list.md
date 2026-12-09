@@ -9,12 +9,13 @@ Include = /etc/pacman.d/corest
 [auxile]
 SigLevel = Required DatabaseOptional
 Server = https://packer.radova.org/hooker/$arch
-Include = /etc/pacman.d/corest
+Include = /etc/pacman.d/auxile
 ```
 
 
-
+```
 vim /etc/pacman.d/corest
+```
 
 ```
 Server = https://geo.mirror.pkgbuild.com/core/os/$arch
@@ -32,7 +33,10 @@ Server = https://archlinux.za.mirror.pkgbuild.com/core/os/$arch
 ````
 
 
-vim /etc/pacman.d/axile
+```
+vim /etc/pacman.d/auxile
+```
+
 ```
 Server = https://geo.mirror.pkgbuild.com/extra/os/$arch
 Server = https://mirror.rackspace.com/archlinux/extra/os/$arch
