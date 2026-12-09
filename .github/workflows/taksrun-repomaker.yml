@@ -47,7 +47,7 @@ on:
       matrix_runers:
         description: "Matrix Runner"
         required: false
-        default: "20"
+        default: "5"
         type: string
       force_release:
         description: "Release Rebuild"
