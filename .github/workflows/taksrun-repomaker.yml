@@ -122,6 +122,7 @@ jobs:
           TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
         run: |
           set -euo pipefail
+          trap 'echo "::error::Failed at line ${BASH_LINENO[0]}: ${BASH_COMMAND}"' ERR
           source engine/repo/repository-prebuild.sh
           verapol_source_repository_lists
 
