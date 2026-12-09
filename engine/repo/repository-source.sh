@@ -28,7 +28,7 @@ _verapol_filter_package_distro() {
             | grep -v '^$' \
             | LC_ALL=C sort -u > "$temp_dist"
 
-    else if [[ -n "${filt_pack//[[:space:]]/}" ]]; then
+    elif [[ -n "${filt_pack//[[:space:]]/}" ]]; then
         printf '%s\n' "$filt_pack" \
             | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
             | grep -v '^$' \
