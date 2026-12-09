@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
-# Update Arch Linux repo databases (.db & .files) into GitHub Pages hooker/
+# Update Arch Linux repo databases (.db & .files) into GitHub Pages hooker/<arch>/
 
 set -euo pipefail
 
@@ -29,7 +29,6 @@ verapol_source_repolinux_checks() {
     local distro_packs=""
     local target_paths=""
     local distro_items=""
-    
 
     # 1. distros_target + main_repository
     echo "--[Step 1] - Pool Condition 1"
@@ -59,7 +58,6 @@ verapol_source_repolinux_checks() {
         candidates+=("${custom_organ}/packers")
     fi
 
-
     # 3. current organization/user + main_repository
     echo "--[Step 3] - Pool Condition 3"
     if [[ -n "$owners_repos" && -n "$custom_repos" ]]; then
@@ -74,11 +72,10 @@ verapol_source_repolinux_checks() {
         candidates+=("${owners_repos}/packers")
     fi
 
-
     echo "--[Step 4] - Validation Pool Resource"
     for search_paths in "${candidates[@]}"; do
 
-        echo "testing at : https://api.github.com/repos/${search_paths}/contents/${target_finds}"
+        echo "Testing candidate repository: https://api.github.com/repos/${search_paths}/contents/${target_finds}"
         distro_packs=$(curl -s -o /dev/null -w "%{http_code}" \
             -H "Accept: application/vnd.github+json" \
             ${github_token:+-H "Authorization: Bearer ${github_token}"} \
@@ -86,13 +83,13 @@ verapol_source_repolinux_checks() {
 
         if [[ "$distro_packs" -eq 200 ]]; then
             target_paths="$search_paths"
-            echo "source found at : https://api.github.com/repos/${search_paths}/contents/${target_finds}"
+            echo "Found target file at: https://api.github.com/repos/${search_paths}/contents/${target_finds}"
             break
         fi
     done
 
     if [[ -z "$target_paths" ]]; then
-        echo "--[Step 5] - Sent Error Notification"
+        echo "--[Step 5] - Sending Error Notification"
         local fail_actor="${owners_repos:-${custom_organ:-${distro_organ:-unknown}}}"
         local fail_title="${fail_actor} SOURCE BUILD FAILED"
         local list_pools="${candidates[*]:-none}"
@@ -125,13 +122,12 @@ verapol_source_repolinux_checks() {
         return 1
     fi
 
-
     echo "--[Step 6] - Distro Environment Registration"
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
     printf '%s\n' "$distro_items"
 
-    verapol_source_repolinux_baseed $target_paths $distro_items
+    verapol_source_repolinux_baseed "$target_paths" "$distro_items"
 }
 
 
@@ -149,6 +145,7 @@ verapol_source_archlinux_corest() {
     local author_mail="${AUTHOR_MAILS:-null@yuros.org}"
     local source_path=""
     local target_repo=""
+    local hooker_rels=""
     local temp_folder=""
     local source_file=""
     local target_file=""
@@ -182,9 +179,11 @@ verapol_source_archlinux_corest() {
     fi
 
     if [[ -z "$target_repo" ]]; then
-        echo "::error::Target repository GitHub Pages tidak dapat ditentukan." >&2
+        echo "::error::Target GitHub Pages repository could not be determined for corest (${architechtu})." >&2
         return 1
     fi
+
+    hooker_rels="hooker/${architechtu}"
 
     # Create an isolated temporary workspace and define working file paths
     temp_folder="$(mktemp -d)"
@@ -194,25 +193,25 @@ verapol_source_archlinux_corest() {
     remove_list="${temp_folder}/remove.list"
 
     # Download core.db across configured mirrors until one succeeds
-    echo "--[corest Step 1] - Downloading core.db"
+    echo "--[corest Step 1] - Downloading core.db (${architechtu})"
     for source_path in "${mirrors[@]}"; do
         source_path="${source_path%/}"
         mirror_urls="${source_path}/core/os/${architechtu}/core.db"
-        echo "Mencoba mirror: $mirror_urls"
+        echo "Trying mirror: $mirror_urls"
 
         if curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 \
             "$mirror_urls" -o "$source_file" && [[ -s "$source_file" ]]; then
-            echo "Berhasil mengunduh core.db dari ${source_path}"
+            echo "Downloaded core.db from ${source_path}"
             fetch_state=1
             break
         fi
 
         rm -f "$source_file"
-        echo "::warning::Gagal mengunduh dari ${source_path}, mencoba fallback..." >&2
+        echo "::warning::Failed to download from ${source_path}, trying fallback mirror..." >&2
     done
 
     if [[ "$fetch_state" -ne 1 ]]; then
-        echo "::error::Semua mirror gagal mengunduh core.db" >&2
+        echo "::error::Failed to download core.db (${architechtu}) from all configured mirrors." >&2
         rm -rf "$temp_folder"
         return 1
     fi
@@ -233,47 +232,48 @@ verapol_source_archlinux_corest() {
     fi
 
     if [[ "${#remove_pkgs[@]}" -gt 0 ]]; then
-        echo "Menghapus ${#remove_pkgs[@]} paket dari corest.db..."
+        echo "Removing ${#remove_pkgs[@]} package(s) from corest.db (${architechtu})..."
         repo-remove -q "$target_file" "${remove_pkgs[@]}"
     else
-        echo "Tidak ada paket di refine_pack yang cocok di core.db."
+        echo "No matching packages in refine_pack found in core.db (${architechtu})."
     fi
 
-    # Create the corest.db symlink and publish updated files to hooker/
+    # Create the corest.db symlink and publish updated files to hooker/<arch>/
     ln -sf "corest.db.tar.gz" "${temp_folder}/corest.db"
 
     if [[ "$commit_nows" != "true" ]]; then
-        echo "Lewati push karena commit_changes='$commit_nows'."
+        echo "Skipping commit and push because commit_nows/COMMIT_REPOS is '${commit_nows}'."
         rm -rf "$temp_folder"
         return 0
     fi
 
     if [[ -z "$github_keys" ]]; then
-        echo "::error::Token GitHub kosong; gagal push ke ${target_repo}." >&2
+        echo "::error::GitHub token is empty; failed to push corest.db (${architechtu}) to ${target_repo}." >&2
         rm -rf "$temp_folder"
         return 1
     fi
 
-    echo "--[corest Step 3] - Pushing corest.db to ${target_repo}/hooker/"
+    echo "--[corest Step 3] - Pushing corest.db to ${target_repo}/${hooker_rels}/"
     git clone --depth=1 "https://x-access-token:${github_keys}@github.com/${target_repo}.git" "${temp_folder}/repo"
 
-    mkdir -p "${temp_folder}/repo/hooker"
-    cp -f "$target_file" "${temp_folder}/repo/hooker/corest.db.tar.gz"
-    cp -P "${temp_folder}/corest.db" "${temp_folder}/repo/hooker/corest.db"
+    # Ensure hooker and target architecture directories exist before copying artifacts
+    mkdir -p "${temp_folder}/repo/${hooker_rels}"
+    cp -f "$target_file" "${temp_folder}/repo/${hooker_rels}/corest.db.tar.gz"
+    cp -P "${temp_folder}/corest.db" "${temp_folder}/repo/${hooker_rels}/corest.db"
 
     (
         cd "${temp_folder}/repo"
         git config user.name "$author_name"
         git config user.email "$author_mail"
-        git add hooker/corest.db hooker/corest.db.tar.gz
+        git add "${hooker_rels}/corest.db" "${hooker_rels}/corest.db.tar.gz"
 
         # Only commit and push when staged changes exist
         if git diff --cached --quiet; then
-            echo "Tidak ada perubahan pada hooker/corest.db di ${target_repo}."
+            echo "No changes detected in ${hooker_rels}/corest.db on ${target_repo}."
         else
-            git commit -m "chore(hooker): update corest.db from arch core.db"
+            git commit -m "chore(hooker/${architechtu}): update corest.db from arch core.db"
             git push origin HEAD
-            echo "Berhasil mengunggah corest.db ke ${target_repo}/hooker/."
+            echo "Published corest.db to ${target_repo}/${hooker_rels}/."
         fi
     )
 
@@ -293,6 +293,7 @@ verapol_source_archlinux_auxile() {
     local author_mail="${AUTHOR_MAILS:-null@yuros.org}"
     local source_path=""
     local target_repo=""
+    local hooker_rels=""
     local temp_folder=""
     local source_file=""
     local target_file=""
@@ -326,9 +327,11 @@ verapol_source_archlinux_auxile() {
     fi
 
     if [[ -z "$target_repo" ]]; then
-        echo "::error::Target repository GitHub Pages tidak dapat ditentukan." >&2
+        echo "::error::Target GitHub Pages repository could not be determined for auxile (${architechtu})." >&2
         return 1
     fi
+
+    hooker_rels="hooker/${architechtu}"
 
     # Create an isolated temporary workspace and define working file paths
     temp_folder="$(mktemp -d)"
@@ -338,25 +341,25 @@ verapol_source_archlinux_auxile() {
     remove_list="${temp_folder}/remove.list"
 
     # Download extra.db across configured mirrors until one succeeds
-    echo "--[auxile Step 1] - Downloading extra.db"
+    echo "--[auxile Step 1] - Downloading extra.db (${architechtu})"
     for source_path in "${mirrors[@]}"; do
         source_path="${source_path%/}"
         mirror_urls="${source_path}/extra/os/${architechtu}/extra.db"
-        echo "Mencoba mirror: $mirror_urls"
+        echo "Trying mirror: $mirror_urls"
 
         if curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 \
             "$mirror_urls" -o "$source_file" && [[ -s "$source_file" ]]; then
-            echo "Berhasil mengunduh extra.db dari ${source_path}"
+            echo "Downloaded extra.db from ${source_path}"
             fetch_state=1
             break
         fi
 
         rm -f "$source_file"
-        echo "::warning::Gagal mengunduh dari ${source_path}, mencoba fallback..." >&2
+        echo "::warning::Failed to download from ${source_path}, trying fallback mirror..." >&2
     done
 
     if [[ "$fetch_state" -ne 1 ]]; then
-        echo "::error::Semua mirror gagal mengunduh extra.db" >&2
+        echo "::error::Failed to download extra.db (${architechtu}) from all configured mirrors." >&2
         rm -rf "$temp_folder"
         return 1
     fi
@@ -377,47 +380,48 @@ verapol_source_archlinux_auxile() {
     fi
 
     if [[ "${#remove_pkgs[@]}" -gt 0 ]]; then
-        echo "Menghapus ${#remove_pkgs[@]} paket dari auxile.db..."
+        echo "Removing ${#remove_pkgs[@]} package(s) from auxile.db (${architechtu})..."
         repo-remove -q "$target_file" "${remove_pkgs[@]}"
     else
-        echo "Tidak ada paket di refine_pack yang cocok di extra.db."
+        echo "No matching packages in refine_pack found in extra.db (${architechtu})."
     fi
 
-    # Create the auxile.db symlink and publish updated files to hooker/
+    # Create the auxile.db symlink and publish updated files to hooker/<arch>/
     ln -sf "auxile.db.tar.gz" "${temp_folder}/auxile.db"
 
     if [[ "$commit_nows" != "true" ]]; then
-        echo "Lewati push karena commit_changes='$commit_nows'."
+        echo "Skipping commit and push because commit_nows/COMMIT_REPOS is '${commit_nows}'."
         rm -rf "$temp_folder"
         return 0
     fi
 
     if [[ -z "$github_keys" ]]; then
-        echo "::error::Token GitHub kosong; gagal push ke ${target_repo}." >&2
+        echo "::error::GitHub token is empty; failed to push auxile.db (${architechtu}) to ${target_repo}." >&2
         rm -rf "$temp_folder"
         return 1
     fi
 
-    echo "--[auxile Step 3] - Pushing auxile.db to ${target_repo}/hooker/"
+    echo "--[auxile Step 3] - Pushing auxile.db to ${target_repo}/${hooker_rels}/"
     git clone --depth=1 "https://x-access-token:${github_keys}@github.com/${target_repo}.git" "${temp_folder}/repo"
 
-    mkdir -p "${temp_folder}/repo/hooker"
-    cp -f "$target_file" "${temp_folder}/repo/hooker/auxile.db.tar.gz"
-    cp -P "${temp_folder}/auxile.db" "${temp_folder}/repo/hooker/auxile.db"
+    # Ensure hooker and target architecture directories exist before copying artifacts
+    mkdir -p "${temp_folder}/repo/${hooker_rels}"
+    cp -f "$target_file" "${temp_folder}/repo/${hooker_rels}/auxile.db.tar.gz"
+    cp -P "${temp_folder}/auxile.db" "${temp_folder}/repo/${hooker_rels}/auxile.db"
 
     (
         cd "${temp_folder}/repo"
         git config user.name "$author_name"
         git config user.email "$author_mail"
-        git add hooker/auxile.db hooker/auxile.db.tar.gz
+        git add "${hooker_rels}/auxile.db" "${hooker_rels}/auxile.db.tar.gz"
 
         # Only commit and push when staged changes exist
         if git diff --cached --quiet; then
-            echo "Tidak ada perubahan pada hooker/auxile.db di ${target_repo}."
+            echo "No changes detected in ${hooker_rels}/auxile.db on ${target_repo}."
         else
-            git commit -m "chore(hooker): update auxile.db from arch extra.db"
+            git commit -m "chore(hooker/${architechtu}): update auxile.db from arch extra.db"
             git push origin HEAD
-            echo "Berhasil mengunggah auxile.db ke ${target_repo}/hooker/."
+            echo "Published auxile.db to ${target_repo}/${hooker_rels}/."
         fi
     )
 
@@ -439,8 +443,7 @@ verapol_source_archlinux_checks() {
     local search_paths=""
     local distro_packs=""
     local target_paths=""
-    local distro_items=""
-    
+    local refine_items=""
 
     # 1. distros_target + main_repository
     echo "--[Step 1] - Pool Condition 1"
@@ -470,7 +473,6 @@ verapol_source_archlinux_checks() {
         candidates+=("${custom_organ}/packers")
     fi
 
-
     # 3. current organization/user + main_repository
     echo "--[Step 3] - Pool Condition 3"
     if [[ -n "$owners_repos" && -n "$custom_repos" ]]; then
@@ -485,11 +487,10 @@ verapol_source_archlinux_checks() {
         candidates+=("${owners_repos}/packers")
     fi
 
-
     echo "--[Step 4] - Validation Pool Resource"
     for search_paths in "${candidates[@]}"; do
 
-        echo "testing at : https://api.github.com/repos/${search_paths}/contents/${target_finds}"
+        echo "Testing candidate repository: https://api.github.com/repos/${search_paths}/contents/${target_finds}"
         distro_packs=$(curl -s -o /dev/null -w "%{http_code}" \
             -H "Accept: application/vnd.github+json" \
             ${github_token:+-H "Authorization: Bearer ${github_token}"} \
@@ -497,13 +498,13 @@ verapol_source_archlinux_checks() {
 
         if [[ "$distro_packs" -eq 200 ]]; then
             target_paths="$search_paths"
-            echo "source found at : https://api.github.com/repos/${search_paths}/contents/${target_finds}"
+            echo "Found target file at: https://api.github.com/repos/${search_paths}/contents/${target_finds}"
             break
         fi
     done
 
     if [[ -z "$target_paths" ]]; then
-        echo "--[Step 5] - Sent Error Notification"
+        echo "--[Step 5] - Sending Error Notification"
         local fail_actor="${owners_repos:-${custom_organ:-${distro_organ:-unknown}}}"
         local fail_title="${fail_actor} SOURCE BUILD FAILED"
         local list_pools="${candidates[*]:-none}"
@@ -536,15 +537,12 @@ verapol_source_archlinux_checks() {
         return 1
     fi
 
-
     echo "--[Step 6] - Refine Environment Registration"
-
     echo "--[Step 6] - Refine Environment Validation"
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
     printf '%s\n' "$refine_items"
 
-
-    verapol_source_archlinux_corest $target_paths $refine_items
-    verapol_source_archlinux_auxile $target_paths $refine_items
+    verapol_source_archlinux_corest "$target_paths" "$refine_items"
+    verapol_source_archlinux_auxile "$target_paths" "$refine_items"
 }
