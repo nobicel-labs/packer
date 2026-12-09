@@ -84,7 +84,7 @@ jobs:
           echo "[Runner Step 3] - Preparing Source"
           verapol_source_repository_check
 
-  populate-package:
+  populate-packages:
     needs: validate-upstream
     runs-on: ubuntu-latest
     container: archlinux:latest
@@ -134,3 +134,5 @@ jobs:
           # push refine to source
           echo "[Runner Step 6] - Push Merged Filter Package"
           verapol_commit_repository_refi "/tmp/verapol-out/refine.txt"
+
+
