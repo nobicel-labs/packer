@@ -31,7 +31,7 @@ on:
           - "aarch64"
       package_group:
         description: "Package Group"
-        required: true
+        required: false
         default: "based"
         type: choice
         options:
@@ -51,15 +51,15 @@ on:
         options:
           - true
           - false
-      force_rebuild:
-        description: "Force Rebuild"
+      force_release:
+        description: "Release Rebuild"
         required: false
         default: false
         type: boolean
       readme_source:
         description: "Repo Path"
         required: false
-        default: "README.md"
+        default: ""
         type: string
       limiter_build:
         description: "Cooldown After"
@@ -86,6 +86,11 @@ on:
         required: false
         default: "source"
         type: string
+      custom_postur:
+        description: "Custom Posture"
+        required: false
+        default: "source"
+        type: string
 
 permissions:
   contents: read
@@ -97,27 +102,27 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Create Repositories
+      - name: Prepare Conditional
         env:
-          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-          ITTERS_STATS: ${{ inputs.iterate_steps || false }}
-          OWNERS_REPOS: ${{ github.repository_owner }}
-          CUSTOM_ORGAN: ${{ inputs.custom_target }}
-          DISTRO_ORGAN: ${{ inputs.distro_target }}
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
+          POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
+          CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+          CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+          README_PATHS: ${{ inputs.readme_source || 'README.md' }}
+          ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
+          RELASE_FORCE: ${{ inputs.force_release || 'false' }}
+          ITTERS_STATS: ${{ inputs.iterate_steps || 'false' }}
+          PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
           CUSTOM_REPOS: ${{ inputs.custom_source }}
           COLING_DOWNS: ${{ inputs.limiter_build }}
           BUILDS_FROMS: ${{ inputs.building_from }}
           RELEAS_MODEL: ${{ inputs.release_model }}
-          ARCHIE_MODEL: ${{ inputs.archie_models }}
-          PACKAG_GROUP: ${{ inputs.package_group }}
-          FORCES_BUILD: ${{ inputs.force_rebuild }}
-          README_PATHS: ${{ inputs.readme_source }}
-          CUSTOM_USERS: ${{ inputs.custom_users }}
-          CUSTOM_EMAIL: ${{ inputs.custom_email }}
           TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
           TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
           TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+          
         run: |
           set -euo pipefail
-          chmod +x engine/repo/repository-creator.sh
-          ./engine/repo/repository-creator.sh
+          source engine/repo/repository-prebuild.sh
+          verapol_source_repository_lists
