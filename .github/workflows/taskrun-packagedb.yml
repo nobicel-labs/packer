@@ -54,14 +54,14 @@ jobs:
       - name: Generate Package list
         shell: bash
         env:
-          GITHUB_KEYS: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-          DISTRO_DIRS: ${{ needs.validate-upstream.outputs.distro_dirs }}
-          DISTRO_PACK: ${{ needs.validate-upstream.outputs.distro_pack }}
-          FILTER_PACK: ${{ needs.validate-upstream.outputs.filter_pack }}
-          AUTHOR_MAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
-          AUTHOR_NAME: ${{ inputs.custom_users || 'almuhdilkarim' }}
-          COMMIT_NOWS: ${{ inputs.commit_changes }}
-          CUSTOM_REPO: ${{ inputs.custom_source }}
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          OWNERS_REPOS: ${{ github.repository_owner }}
+          CUSTOM_ORGAN: ${{ inputs.custom_target }}
+          DISTRO_ORGAN: ${{ inputs.distro_target }}
+          CUSTOM_REPOS: ${{ inputs.custom_source }}
+          TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
+          TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
+          TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
         run: |
           pacman -Syu --noconfirm --needed bash ca-certificates coreutils git grep pacman pacman-contrib tar tree
 
