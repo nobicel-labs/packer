@@ -6,10 +6,9 @@ on:
       distro_target:
         description: "Distro List"
         required: false
-        default: ""
+        default: "radova-packs"
         type: choice
         options:
-          - ""
           - "radova-packs"
           - "ravens-packs"
       custom_target:
