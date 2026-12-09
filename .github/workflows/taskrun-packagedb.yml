@@ -80,7 +80,9 @@ jobs:
 
           # upload database to target directory
           echo "[Runner Step 3] - Preparing Refine Lister"
-          verapol_source_repository_check
+          verapol_source_archlinux_checks
+          verapol_source_repolinux_checks
+          
 
 
 
