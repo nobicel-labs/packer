@@ -116,17 +116,17 @@ jobs:
 
           # prepare source 
           echo "[Runner Step 2] - Preparing Source"
-          chmod +x engine/repo/repository-source.sh
+          chmod +x engine/repo/taskrun-makeindex.sh
           mkdir -p /tmp/verapol-out
 
           # populate cores 
           echo "[Runner Step 3] - Preparing Source"
-          verapol_source_repository_cores "/tmp/verapol-out/based.txt"
+          verapol_source_repository_cores "/tmp/verapol-out/corest.txt"
 
           # populate extra
           echo "[Runner Step 4] - Preparing Source"
-          verapol_source_repository_extra "/tmp/verapol-out/extra.txt"
+          verapol_source_repository_extra "/tmp/verapol-out/auxile.txt"
 
           # push to target repo
           echo "[Runner Step 5] - Push to Target Repository"
-          verapol_commit_repository_data "/tmp/verapol-out/based.txt" "/tmp/verapol-out/extra.txt"
+          verapol_commit_repository_data "/tmp/verapol-out/corest.txt" "/tmp/verapol-out/auxile.txt"

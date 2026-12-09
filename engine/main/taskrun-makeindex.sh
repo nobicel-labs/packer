@@ -221,7 +221,7 @@ verapol_source_repository_check() {
 
 verapol_source_repository_cores() {
 
-    local outs_file="${1:-cores.txt}"
+    local outs_file="${1:-corest.txt}"
     _verapol_filter_repository_based "core" "$outs_file"
     echo "Populated [cores] outside DISTRO_PACK: $(wc -l < "$outs_file") packages -> $outs_file"
 }
