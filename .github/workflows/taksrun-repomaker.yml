@@ -134,7 +134,7 @@ jobs:
           BUILDS_FROMS: ${{ inputs.building_from || '1' }}
         run: |
           set -euo pipefail
-          source engine/repo/repository-piperune.sh
+          source engine/repo/repostory-matrixer.sh
           verapol_matrix_repository_slice
 
   matrix-runners:
