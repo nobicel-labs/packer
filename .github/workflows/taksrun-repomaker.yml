@@ -1,4 +1,4 @@
-name: Create Repostory Directory
+name: Create Packages Repostory
 
 
 on:
@@ -7,45 +7,71 @@ on:
       distro_target:
         description: "Distro List"
         required: false
-        default: ""
+        default: "radova-packs"
         type: choice
         options:
-          - ""
           - "radova-packs"
           - "ravens-packs"
-      packer_group:
-        description: "Package Group"
-        required: true
-        default: "extra"
+      release_model:
+        description: "Release Tags"
+        required: false
+        default: "production"
         type: choice
         options:
-          - "all"
+          - "production"
+          - "testing"
+          - "dry-run"
+      archie_models:
+        description: "Architecture"
+        required: false
+        default: "x86_64"
+        type: choice
+        options:
+          - "x86_64"
+          - "aarch64"
+      package_group:
+        description: "Package Group"
+        required: true
+        default: "based"
+        type: choice
+        options:
           - "based"
-          - "extra"
-          - "distro"
+          - "corest"
+          - "auxile"
+          - "libs32"
       building_from:
         description: "Starting From"
         required: false
         default: "1"
         type: string
       iterate_steps:
-        description: "Masive Build"
+        description: "Masive Builds"
         required: false
         type: choice
         options:
           - true
           - false
+      force_rebuild:
+        description: "Force Rebuild"
+        required: false
+        default: false
+        type: boolean
+      readme_source:
+        description: "Repo Path"
+        required: false
+        default: "README.md"
+        type: string
       limiter_build:
         description: "Cooldown After"
         required: false
         default: "20"
         type: string
-      custom_owners:
+      custom_users:
         description: "Author Name"
         required: false
         default: ""
         type: string
-      custom_emails:
+      custom_email:
         description: "Author Email"
         required: false
         default: ""
@@ -77,12 +103,17 @@ jobs:
           ITTERS_STATS: ${{ inputs.iterate_steps || false }}
           OWNERS_REPOS: ${{ github.repository_owner }}
           CUSTOM_ORGAN: ${{ inputs.custom_target }}
-          CUSTOM_USERS: ${{ inputs.custom_owners }}
-          CUSTOM_EMAIL: ${{ inputs.custom_emails }}
           DISTRO_ORGAN: ${{ inputs.distro_target }}
           CUSTOM_REPOS: ${{ inputs.custom_source }}
           COLING_DOWNS: ${{ inputs.limiter_build }}
           BUILDS_FROMS: ${{ inputs.building_from }}
+          RELEAS_MODEL: ${{ inputs.release_model }}
+          ARCHIE_MODEL: ${{ inputs.archie_models }}
+          PACKAG_GROUP: ${{ inputs.package_group }}
+          FORCES_BUILD: ${{ inputs.force_rebuild }}
+          README_PATHS: ${{ inputs.readme_source }}
+          CUSTOM_USERS: ${{ inputs.custom_users }}
+          CUSTOM_EMAIL: ${{ inputs.custom_email }}
           TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
           TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
           TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}

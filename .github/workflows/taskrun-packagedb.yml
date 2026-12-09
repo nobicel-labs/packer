@@ -11,16 +11,32 @@ on:
         options:
           - "radova-packs"
           - "ravens-packs"
-      custom_target:
-        description: "Organization"
+      commit_change:
+        description: "Commit Changes"
         required: false
-        default: ""
-        type: string
-      custom_source:
-        description: "Source Directory"
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+      archie_models:
+        description: "Architecture"
         required: false
-        default: "source"
-        type: string
+        default: "x86_64"
+        type: choice
+        options:
+          - "x86_64"
+          - "aarch64"
+      package_group:
+        description: "Package Group"
+        required: true
+        default: "based"
+        type: choice
+        options:
+          - "based"
+          - "corest"
+          - "auxile"
+          - "libs32"
       custom_users:
         description: "Author Name"
         required: false
@@ -31,25 +47,17 @@ on:
         required: false
         default: ""
         type: string
-      commit_change:
-        description: "Commit Changes"
+      custom_target:
+        description: "Organization"
         required: false
-        default: "true"
-        type: choice
-        options:
-          - "true"
-          - "false"
-      archie_models:
-        description: "Target Architecture"
+        default: ""
+        type: string
+      custom_source:
+        description: "Source Directory"
         required: false
-        default: "x86_64"
-        type: choice
-        options:
-          - "x86_64"
-          - "x86_64_v2"
-          - "x86_64_v3"
-          - "x86_64_v4"
-          - "aarch64"
+        default: "source"
+        type: string
+
 
 permissions:
   contents: write
