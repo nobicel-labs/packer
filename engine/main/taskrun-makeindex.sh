@@ -237,8 +237,8 @@ verapol_source_repository_auxil() {
 
 verapol_commit_repository_data() {
 
-    local based_file="$1"
-    local extra_file="$2"
+    local cores_file="$1"
+    local auxil_file="$2"
     local packs_repo="${DISTRO_DIRS:-}"
     local packs_path="${CUSTOM_REPO:-source}"
     local repos_keys="${GITHUB_KEYS:-}"
@@ -282,8 +282,8 @@ verapol_commit_repository_data() {
     git clone --depth=1 "https://x-access-token:${repos_keys}@github.com/${packs_repo}.git" "$work_dirs/repo"
 
     mkdir -p "$work_dirs/repo/${clean_path}"
-    cp -f "$based_file" "$work_dirs/repo/${clean_path}/based.txt"
-    cp -f "$extra_file" "$work_dirs/repo/${clean_path}/extra.txt"
+    cp -f "$cores_file" "$work_dirs/repo/${clean_path}/corest.txt"
+    cp -f "$auxil_file" "$work_dirs/repo/${clean_path}/auxile.txt"
 
     (
         cd "$work_dirs/repo"
@@ -295,9 +295,9 @@ verapol_commit_repository_data() {
         if git diff --cached --quiet; then
             echo "No changes in based.txt or extra.txt for ${packs_repo}."
         else
-            git commit -m "chore(${clean_path}): update based.txt and extra.txt outside distro pack"
+            git commit -m "chore(${clean_path}): update corest.txt and auxile.txt outside distro pack"
             git push origin HEAD
-            echo "Pushed based.txt and extra.txt to ${packs_repo} (${clean_path}/)."
+            echo "Pushed corest.txt and auxile.txt to ${packs_repo} (${clean_path}/)."
         fi
     )
 
