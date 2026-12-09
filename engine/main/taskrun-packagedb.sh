@@ -12,8 +12,8 @@ verapol_source_repolinux_baseed() {
 
     echo "database based"
     local target_path="$1"
-    local refine_pack="$2"
-    echo "database based | refine_pack count: $(printf '%s\n' "$refine_pack" | sed '/^[[:space:]]*$/d' | wc -l)"
+    local distro_pack="$2"
+    echo "database based | distro_pack count: $(printf '%s\n' "$distro_pack" | sed '/^[[:space:]]*$/d' | wc -l)"
 }
 
 
@@ -117,30 +117,23 @@ verapol_source_repolinux_checks() {
     fi
 
     echo "--[Step 5] - Fetching Distro Package List"
-    refine_items=$(curl -fsSL \
+    distro_items=$(curl -fsSL \
         -H "Accept: application/vnd.github.raw+json" \
         ${github_token:+-H "Authorization: Bearer ${github_token}"} \
         "https://api.github.com/repos/${target_paths}/contents/${target_finds}")
 
-    if [[ -z "${refine_items//[[:space:]]/}" ]]; then
+    if [[ -z "${distro_items//[[:space:]]/}" ]]; then
         echo "::error::Target file (${distro_files}) in ${target_paths} is empty." >&2
         return 1
     fi
 
 
     echo "--[Step 6] - Distro Environment Registration"
-
-    verapol_target_path="$target_paths"
-    verapol_refine_pack="$refine_items"
-    export verapol_target_path verapol_refine_pack
-
-    echo "--[Step 6] - Refine Environment Validation"
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
     printf '%s\n' "$distro_items"
 
-
-    verapol_source_repolinux_baseed $target_paths $refine_items
+    verapol_source_repolinux_baseed $target_paths $distro_items
 }
 
 
