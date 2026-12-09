@@ -72,6 +72,10 @@ verapol_source_repository_pools() {
         } >> "$GITHUB_OUTPUT"
     fi
 
+    if [[ "$create_skips" == "true" ]]; then
+        exit 0
+    fi
+
     rm -rf "$temp_folders"
     return 0
 }

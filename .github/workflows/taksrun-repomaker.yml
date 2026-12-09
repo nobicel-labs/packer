@@ -44,13 +44,11 @@ on:
         required: false
         default: "1"
         type: string
-      iterate_steps:
-        description: "Masive Builds"
+      matrix_runers:
+        description: "Matrix Runner"
         required: false
-        type: choice
-        options:
-          - true
-          - false
+        default: "20"
+        type: string
       force_release:
         description: "Release Rebuild"
         required: false
@@ -60,11 +58,6 @@ on:
         description: "Repo Path"
         required: false
         default: ""
-        type: string
-      limiter_build:
-        description: "Cooldown After"
-        required: false
-        default: "20"
         type: string
       custom_users:
         description: "Author Name"
@@ -89,20 +82,27 @@ on:
       custom_postur:
         description: "Custom Posture"
         required: false
-        default: "source"
+        default: ""
         type: string
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
-  create-repository:
+  prepare-matrix:
     runs-on: ubuntu-latest
+    outputs:
+      skip_build: ${{ steps.prebuild_pool.outputs.skip_build }}
+      pack_count: ${{ steps.prebuild_pool.outputs.pack_count }}
+      matrix_items: ${{ steps.matrix_slice.outputs.matrix_items }}
+      matrix_limit: ${{ steps.matrix_slice.outputs.matrix_limit }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Prepare Conditional
+        id: prebuild_pool
         env:
           GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
           TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
@@ -112,17 +112,111 @@ jobs:
           README_PATHS: ${{ inputs.readme_source || 'README.md' }}
           ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
           RELASE_FORCE: ${{ inputs.force_release || 'false' }}
-          ITTERS_STATS: ${{ inputs.iterate_steps || 'false' }}
           PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
+          MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
           CUSTOM_REPOS: ${{ inputs.custom_source }}
-          COLING_DOWNS: ${{ inputs.limiter_build }}
           BUILDS_FROMS: ${{ inputs.building_from }}
           RELEAS_MODEL: ${{ inputs.release_model }}
           TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
           TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
           TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
-          
         run: |
           set -euo pipefail
           source engine/repo/repository-prebuild.sh
           verapol_source_repository_lists
+
+      - name: Build Matrix Slice
+        id: matrix_slice
+        env:
+          PACKAG_LISTS: ${{ steps.prebuild_pool.outputs.pack_build }}
+          MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
+          BUILDS_FROMS: ${{ inputs.building_from || '1' }}
+        run: |
+          set -euo pipefail
+          source engine/repo/repository-piperune.sh
+          verapol_matrix_repository_slice
+
+  matrix-runners:
+    needs: prepare-matrix
+    if: ${{ needs.prepare-matrix.outputs.skip_build != 'true' && needs.prepare-matrix.outputs.matrix_items != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJson(needs.prepare-matrix.outputs.matrix_limit) }}
+      matrix:
+        package: ${{ fromJson(needs.prepare-matrix.outputs.matrix_items) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 1. Cloning repository
+        env:
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
+          POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
+          PACKAG_NAMES: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          echo "create repository"
+
+      - name: 2. Create readme
+        env:
+          CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+          CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+          README_PATHS: ${{ inputs.readme_source || 'README.md' }}
+          PACKAG_NAMES: ${{ matrix.package }}
+          PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
+          ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
+          RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+        run: |
+          set -euo pipefail
+          echo "create readme"
+
+      - name: 3. Compile packe
+        env:
+          PACKAG_NAMES: ${{ matrix.package }}
+          ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
+          RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+          RELASE_FORCE: ${{ inputs.force_release || 'false' }}
+        run: |
+          set -euo pipefail
+          echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELASE_FORCE})"
+
+      - name: 4. Register package name to replist.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
+          CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
+          PACKAG_NAMES: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          echo "Registering package '${PACKAG_NAMES}' into ${TARGET_ORGAN}/${CUSTOM_REPOS}/replist.txt"
+
+  dispatch-cooldown:
+    needs:
+      - prepare-matrix
+      - matrix-runners
+    if: ${{ always() && needs.prepare-matrix.result == 'success' && needs.prepare-matrix.outputs.skip_build != 'true' && needs.matrix-runners.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch taskrun-cooldowns.yml
+        env:
+          GH_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
+          PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
+          MATRIX_RUNER: ${{ inputs.matrix_runers || '20' }}
+          BUILDS_FROMS: ${{ inputs.building_from || '1' }}
+          RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+          ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
+          CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
+          CUSTOM_POSTU: ${{ inputs.custom_postur || '' }}
+        run: |
+          set -euo pipefail
+
+          gh workflow run taskrun-cooldowns.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            -f workflow_file="${GITHUB_WORKFLOW_REF##*/}" \
+            -f wait_minutes="5" \
+            -f ref="${GITHUB_REF_NAME}" \
+            -f inputs_json="$PAYLOAD_JSON" \
+            -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"
