@@ -25,6 +25,8 @@ verapol_matrix_repository_replist() {
     local step_loop=0
     local max_retry=8
     local wait_time=1
+    local pkg_found=0
+    local norm_line=""
     local -a cand_list=()
 
     if [[ -z "$pkg_title" ]]; then
@@ -69,9 +71,10 @@ verapol_matrix_repository_replist() {
     fi
 
     for (( step_loop = 1; step_loop <= max_retry; step_loop++ )); do
-    
+
         cur_lists=""
         sha_value=""
+        pkg_found=0
 
         raw_b64_d=$(curl -sS -w "\n%{http_code}" \
             -H "Accept: application/vnd.github+json" \
@@ -89,17 +92,29 @@ verapol_matrix_repository_replist() {
             return 1
         fi
 
-        upd_lists=$(
-            {
-                printf '%s\n' "$cur_lists"
-                printf '%s\n' "$pkg_title"
-            } | tr -d '\r' \
-              | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' \
-              | LC_ALL=C sort -u
-        )
+        cur_lists=$(printf '%s\n' "$cur_lists" | tr -d '\r')
 
-        if [[ -n "$upd_lists" ]]; then
-            upd_lists="${upd_lists}"$'\n'
+        while IFS= read -r norm_line || [[ -n "$norm_line" ]]; do
+            [[ -z "$norm_line" ]] && continue
+            if [[ "$norm_line" == "$pkg_title" ]]; then
+                pkg_found=1
+                break
+            fi
+        done <<< "$cur_lists"
+
+        if [[ "$pkg_found" -eq 1 ]]; then
+            echo "Package '${pkg_title}' already exists in ${repo_path}/${file_path}, skipping push."
+            return 0
+        fi
+
+        if [[ -n "$cur_lists" ]]; then
+            if [[ "${cur_lists: -1}" == $'\n' ]]; then
+                upd_lists="${cur_lists}${pkg_title}"$'\n'
+            else
+                upd_lists="${cur_lists}"$'\n'"${pkg_title}"$'\n'
+            fi
+        else
+            upd_lists="${pkg_title}"$'\n'
         fi
 
         b64_encod=$(printf '%s' "$upd_lists" | base64 -w 0)
@@ -120,7 +135,7 @@ verapol_matrix_repository_replist() {
             -d "$put_payld")
 
         if [[ "$put_resps" == "200" || "$put_resps" == "201" ]]; then
-            echo "Registered '${pkg_title}' into ${repo_path}/${file_path}"
+            echo "Appended '${pkg_title}' into ${repo_path}/${file_path}"
             return 0
         fi
 
