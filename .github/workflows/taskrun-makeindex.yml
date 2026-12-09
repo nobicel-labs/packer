@@ -78,7 +78,7 @@ jobs:
 
           # prepare source 
           echo "[Runner Step 2] - Preparing Source"
-          chmod +x engine/repo/taskrun-makeindex.sh
+          chmod +x engine/main/taskrun-makeindex.sh
 
           # execute source 
           echo "[Runner Step 3] - Preparing Source"
@@ -116,7 +116,7 @@ jobs:
 
           # prepare source 
           echo "[Runner Step 2] - Preparing Source"
-          chmod +x engine/repo/taskrun-makeindex.sh
+          chmod +x engine/main/taskrun-makeindex.sh
           mkdir -p /tmp/verapol-out
 
           # populate cores 
