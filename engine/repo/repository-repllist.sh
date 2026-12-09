@@ -22,6 +22,9 @@ verapol_matrix_repository_replist() {
     local put_resps=""
     local sha_value=""
     local -a cand_list=()
+    local step_loop=0
+    local max_retry=8
+    local wait_time=1
 
     if [[ -z "$pkg_title" ]]; then
         echo "::error::PACKAG_NAMES is empty; cannot register to replist.txt" >&2
@@ -58,61 +61,75 @@ verapol_matrix_repository_replist() {
     if [[ -z "$repo_path" ]]; then
         if [[ -n "$tgt_owner" ]]; then
             repo_path="${tgt_owner}/${tgt_owner}.github.io"
-            http_code="404"
         else
             echo "::error::Target repository could not be resolved for replist.txt" >&2
             return 1
         fi
     fi
 
-    cur_lists=""
-    sha_value=""
+    for (( step_loop = 1; step_loop <= max_retry; step_loop++ )); do
+        cur_lists=""
+        sha_value=""
 
-    if [[ "$http_code" == "200" ]]; then
-        raw_b64_d=$(curl -fsSL \
+        raw_b64_d=$(curl -sS -w "\n%{http_code}" \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${ght_token}" \
-            "https://api.github.com/repos/${repo_path}/contents/${file_path}")
+            "https://api.github.com/repos/${repo_path}/contents/${file_path}" || echo -e "\n000")
 
-        sha_value=$(printf '%s' "$raw_b64_d" | tr -d '\r\n' | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-        cur_lists=$(printf '%s' "$raw_b64_d" | tr -d '\r\n' | sed -n 's/.*"content"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | base64 -d 2>/dev/null || true)
-    fi
+        http_code=$(printf '%s' "$raw_b64_d" | tail -n 1)
+        raw_b64_d=$(printf '%s' "$raw_b64_d" | sed '$d')
 
-    upd_lists=$(
-        {
-            printf '%s\n' "$cur_lists"
-            printf '%s\n' "$pkg_title"
-        } | tr -d '\r' \
-          | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' \
-          | LC_ALL=C sort -u
-    )
+        if [[ "$http_code" == "200" ]]; then
+            sha_value=$(printf '%s' "$raw_b64_d" | tr -d '\r\n' | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+            cur_lists=$(printf '%s' "$raw_b64_d" | tr -d '\r\n' | sed -n 's/.*"content"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | base64 -d 2>/dev/null || true)
+        elif [[ "$http_code" != "404" ]]; then
+            echo "::error::Failed to read ${repo_path}/${file_path} (HTTP ${http_code}) for ${pkg_title}" >&2
+            return 1
+        fi
 
-    if [[ -n "$upd_lists" ]]; then
-        upd_lists="${upd_lists}"$'\n'
-    fi
+        upd_lists=$(
+            {
+                printf '%s\n' "$cur_lists"
+                printf '%s\n' "$pkg_title"
+            } | tr -d '\r' \
+              | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' \
+              | LC_ALL=C sort -u
+        )
 
-    b64_encod=$(printf '%s' "$upd_lists" | base64 -w 0)
+        if [[ -n "$upd_lists" ]]; then
+            upd_lists="${upd_lists}"$'\n'
+        fi
 
-    if [[ -n "$sha_value" ]]; then
-        put_payld=$(printf '{"message":"chore(replist): register %s","content":"%s","sha":"%s"}' \
-            "$pkg_title" "$b64_encod" "$sha_value")
-    else
-        put_payld=$(printf '{"message":"chore(replist): register %s","content":"%s"}' \
-            "$pkg_title" "$b64_encod")
-    fi
+        b64_encod=$(printf '%s' "$upd_lists" | base64 -w 0)
 
-    put_resps=$(curl -sS -o /dev/null -w "%{http_code}" \
-        -X PUT \
-        -H "Accept: application/vnd.github+json" \
-        -H "Authorization: Bearer ${ght_token}" \
-        "https://api.github.com/repos/${repo_path}/contents/${file_path}" \
-        -d "$put_payld")
+        if [[ -n "$sha_value" ]]; then
+            put_payld=$(printf '{"message":"chore(replist): register %s","content":"%s","sha":"%s"}' \
+                "$pkg_title" "$b64_encod" "$sha_value")
+        else
+            put_payld=$(printf '{"message":"chore(replist): register %s","content":"%s"}' \
+                "$pkg_title" "$b64_encod")
+        fi
 
-    if [[ "$put_resps" != "200" && "$put_resps" != "201" ]]; then
+        put_resps=$(curl -sS -o /dev/null -w "%{http_code}" \
+            -X PUT \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${ght_token}" \
+            "https://api.github.com/repos/${repo_path}/contents/${file_path}" \
+            -d "$put_payld")
+
+        if [[ "$put_resps" == "200" || "$put_resps" == "201" ]]; then
+            echo "Registered '${pkg_title}' into ${repo_path}/${file_path}"
+            return 0
+        fi
+
+        if [[ "$put_resps" == "409" && "$step_loop" -lt "$max_retry" ]]; then
+            wait_time=$(( step_loop + (RANDOM % 3) + 1 ))
+            echo "Conflict (HTTP 409) updating ${file_path} for '${pkg_title}', retrying in ${wait_time}s (attempt ${step_loop}/${max_retry})..."
+            sleep "$wait_time"
+            continue
+        fi
+
         echo "::error::Failed to update ${repo_path}/${file_path} (HTTP ${put_resps}) for ${pkg_title}" >&2
         return 1
-    fi
-
-    echo "Registered '${pkg_title}' into ${repo_path}/${file_path}"
-    return 0
+    done
 }
