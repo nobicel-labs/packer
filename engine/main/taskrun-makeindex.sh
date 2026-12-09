@@ -290,7 +290,7 @@ verapol_commit_repository_data() {
         git config user.name  "$author_name"
         git config user.email "$author_mail"
 
-        git add "${clean_path}/based.txt" "${clean_path}/extra.txt"
+        git add "${clean_path}/corest.txt" "${clean_path}/auxile.txt"
 
         if git diff --cached --quiet; then
             echo "No changes in based.txt or extra.txt for ${packs_repo}."

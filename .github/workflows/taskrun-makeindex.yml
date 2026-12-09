@@ -125,7 +125,7 @@ jobs:
 
           # populate extra
           echo "[Runner Step 4] - Preparing Source"
-          verapol_source_repository_extra "/tmp/verapol-out/auxile.txt"
+          verapol_source_repository_auxil "/tmp/verapol-out/auxile.txt"
 
           # push to target repo
           echo "[Runner Step 5] - Push to Target Repository"
