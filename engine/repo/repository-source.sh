@@ -146,7 +146,7 @@ verapol_source_repository_check() {
     fi
 
 
-    echo "--[Step 6] - Environtment Registration"
+    echo "--[Step 6] - Environment Registration"
 
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         local eof_marker="EOF_DISTRO_${RANDOM}_${RANDOM}"
