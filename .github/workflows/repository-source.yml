@@ -25,12 +25,12 @@ on:
       custom_users:
         description: "Author Name"
         required: false
-        default: "almuhdilkarim"
+        default: ""
         type: string
       custom_email:
         description: "Author Email"
         required: false
-        default: "null@yuros.org"
+        default: ""
         type: string
       sync_db:
         description: "Update Database"
