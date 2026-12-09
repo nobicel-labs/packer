@@ -4,6 +4,38 @@
 
 set -euo pipefail
 
+verapol_target_path="${VERAPOL_TARGET_PATH:-}"
+verapol_refine_pack="${VERAPOL_REFINE_PACK:-}"
+
+
+verapol_source_databased_bassed() {
+
+    echo "database based"
+    local target_path="${verapol_target_path:-}"
+    
+    echo "database based | target_path: ${target_path}"
+
+}
+
+verapol_source_databased_corest() {
+
+    echo "database corest"
+    local refine_pack="${verapol_refine_pack:-}"
+    local target_path="${verapol_target_path:-}"
+
+    echo "database corest | refine_pack count: $(printf '%s\n' "$refine_pack" | sed '/^[[:space:]]*$/d' | wc -l)"
+}
+
+verapol_source_databased_auxile() {
+
+    echo "database axuile"
+    local refine_pack="${verapol_refine_pack:-}"
+    local target_path="${verapol_target_path:-}"
+
+    echo "database auxile | refine_pack count: $(printf '%s\n' "$refine_pack" | sed '/^[[:space:]]*$/d' | wc -l)"
+}
+
+
 verapol_source_repository_check() {
 
     local -a candidates=()
@@ -13,11 +45,12 @@ verapol_source_repository_check() {
     local owners_repos="${OWNERS_REPOS:-}"
     local github_token="${GITHUB_TOKEN:-}"
     local distro_files="$custom_repos/refine.txt"
+    local target_finds="${distro_files#/}"
     local search_paths=""
     local distro_packs=""
     local target_paths=""
     local distro_items=""
-    local target_finds="${distro_files#/}"
+    
 
     # 1. distros_target + main_repository
     echo "--[Step 1] - Pool Condition 1"
@@ -102,30 +135,32 @@ verapol_source_repository_check() {
         return 1
     fi
 
-    echo "--[Step 5] - Fetching Distro Package List"
-    distro_items=$(curl -fsSL \
+    echo "--[Step 5] - Fetching Refine Package List"
+    refine_items=$(curl -fsSL \
         -H "Accept: application/vnd.github.raw+json" \
         ${github_token:+-H "Authorization: Bearer ${github_token}"} \
         "https://api.github.com/repos/${target_paths}/contents/${target_finds}")
 
-    if [[ -z "${distro_items//[[:space:]]/}" ]]; then
+    if [[ -z "${refine_items//[[:space:]]/}" ]]; then
         echo "::error::Target file (${distro_files}) in ${target_paths} is empty." >&2
         return 1
     fi
 
 
-    echo "--[Step 6] - Distro Environment Registration"
+    echo "--[Step 6] - Refine Environment Registration"
 
-    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-        local eof_marker="EOF_DISTRO_${RANDOM}_${RANDOM}"
-        {
-            printf 'distro_dirs=%s\n' "$target_paths"
-            printf 'distro_pack<<%s\n%s\n%s\n' "$eof_marker" "$distro_items" "$eof_marker"
-        } >> "$GITHUB_OUTPUT"
-    fi
+    verapol_target_path="$target_paths"
+    verapol_refine_pack="$refine_items"
+    export verapol_target_path verapol_refine_pack
 
-    echo "--[Step 7] - Distro Data Verification"
+    echo "--[Step 6] - Refine Environment Validation"
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
     printf '%s\n' "$distro_items"
+
+
+    verapol_source_databased_bassed
+    verapol_source_databased_corest
+    verapol_source_databased_auxile
+
 }
