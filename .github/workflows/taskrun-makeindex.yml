@@ -92,7 +92,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
     
-      - name: Generate Distropack
+      - name: Generate Package list
         shell: bash
         env:
           GITHUB_KEYS: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
