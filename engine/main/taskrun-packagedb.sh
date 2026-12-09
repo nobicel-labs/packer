@@ -140,7 +140,7 @@ verapol_source_repolinux_checks() {
     printf '%s\n' "$distro_items"
 
 
-    verapol_source_repodistro_based $target_paths $refine_items
+    verapol_source_repolinux_baseed $target_paths $refine_items
 }
 
 
