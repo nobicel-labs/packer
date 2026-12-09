@@ -52,7 +52,7 @@ _verapol_source_repository_block() {
     local custom_repos="${CUSTOM_REPOS:-}"
     local filter_files="$custom_repos/filter.txt"
    
-    echo "--[Step 5] - Fetching Distro Package List"
+    echo "--[Step 1] - Fetching Distro Package Filter"
     echo "testing at : https://api.github.com/repos/${target_paths}/contents/${filter_files}"
  
     filter_items=$(curl -fsSL \
@@ -66,7 +66,7 @@ _verapol_source_repository_block() {
         return 0
     fi
 
-    echo "--[Step 6] - Environment Registration"
+    echo "--[Step 2] - Filter Environment Registration"
 
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         local eof_marker="EOF_DISTRO_${RANDOM}_${RANDOM}"
@@ -75,7 +75,7 @@ _verapol_source_repository_block() {
         } >> "$GITHUB_OUTPUT"
     fi
 
-    echo "--[Step 7] - Data Verification"
+    echo "--[Step 7] - Filter Data Verification"
     echo "Filter Pack:"
     printf '%s\n' "$filter_items"
 }
@@ -191,7 +191,7 @@ verapol_source_repository_check() {
     fi
 
 
-    echo "--[Step 6] - Environment Registration"
+    echo "--[Step 6] - Distro Environment Registration"
 
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         local eof_marker="EOF_DISTRO_${RANDOM}_${RANDOM}"
@@ -201,7 +201,7 @@ verapol_source_repository_check() {
         } >> "$GITHUB_OUTPUT"
     fi
 
-    echo "--[Step 7] - Data Verification"
+    echo "--[Step 7] - Distro Data Verification"
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
     printf '%s\n' "$distro_items"
