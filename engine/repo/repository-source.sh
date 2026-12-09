@@ -48,6 +48,7 @@ verapol_source_repository_check() {
     local search_paths=""
     local distro_packs=""
     local target_paths=""
+    local distro_items=""
     local target_finds="${distro_files#/}"
 
     # 1. distros_target + main_repository
@@ -110,8 +111,8 @@ verapol_source_repository_check() {
         fi
     done
 
-    echo "--[Step 5] - Sent Error Notification"
     if [[ -z "$target_paths" ]]; then
+        echo "--[Step 5] - Sent Error Notification"
         local fail_actor="${owners_repos:-${custom_organ:-${distro_organ:-unknown}}}"
         local fail_title="${fail_actor} SOURCE BUILD FAILED"
         local list_pools="${candidates[*]:-none}"
@@ -183,9 +184,9 @@ verapol_commit_repository_data() {
     local based_file="$1"
     local extra_file="$2"
     local packs_repo="${DISTRO_DIRS:-}"
-    local packs_path="${CUSTOM_REPOS:-${CUSTOM_REPO:-source}}"
-    local repos_keys="${GITHUB_TOKEN:-${GITHUB_KEYS:-}}"
-    local commit_now="${COMMIT_CHANGES:-${COMMIT_NOWS:-true}}"
+    local packs_path="${CUSTOM_REPO:-source}"
+    local repos_keys="${GITHUB_KEYS:-}"
+    local commit_now="${COMMIT_NOWS:-true}"
 
     if [[ "$commit_now" != "true" ]]; then
         echo "Skipping commit/push because commit_changes is '$commit_now'."
@@ -198,7 +199,7 @@ verapol_commit_repository_data() {
     fi
 
     if [[ -z "$repos_keys" ]]; then
-        echo "::error::GITHUB_TOKEN / GITHUB_KEYS is empty; cannot push to ${packs_repo}." >&2
+        echo "::error::GITHUB_KEYS is empty; cannot push to ${packs_repo}." >&2
         return 1
     fi
 
@@ -209,8 +210,8 @@ verapol_commit_repository_data() {
         clean_path="source"
     fi
 
-    local author_name="${AUTHOR_NAME:-${AUTHOR_NAME:-almuhdilkarim}}"
-    local author_mail="${AUTHOR_MAIL:-${AUTHOR_MAIL:-null@yuros.org}}"
+    local author_name="${AUTHOR_NAME:-almuhdilkarim}"
+    local author_mail="${AUTHOR_MAIL:-null@yuros.org}"
 
     if [[ -z "${author_name//[[:space:]]/}" ]]; then
         author_name="almuhdilkarim"

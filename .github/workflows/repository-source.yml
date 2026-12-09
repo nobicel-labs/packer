@@ -64,6 +64,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Defining Upstreams
+        id: upstreams
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
@@ -93,6 +94,7 @@ jobs:
           verapol_source_repository_check
 
   populate-package:
+    needs: validate-upstream
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -110,7 +112,7 @@ jobs:
           COMMIT_NOWS: ${{ inputs.commit_changes }}
           CUSTOM_REPO: ${{ inputs.custom_source }}
         run: |
-          pacman -Syu --noconfirm --needed bash ca-certificates coreutils grep pacman tree
+          pacman -Syu --noconfirm --needed bash ca-certificates coreutils git grep pacman tree
 
           # source data
           tree -a engine
@@ -123,18 +125,16 @@ jobs:
           # prepare source 
           echo "[Runner 2] - Preparing Source"
           chmod +x engine/repo/repository-source.sh
-          mkdir -p /tmp/verapol-out "/tmp/verapol-out/based.txt"
+          mkdir -p /tmp/verapol-out
 
           # populate cores 
           echo "[Runner 3] - Preparing Source"
-          verapol_source_repository_cores "/tmp/verapol-out/extra.txt"
+          verapol_source_repository_cores "/tmp/verapol-out/based.txt"
 
           # populate extra
           echo "[Runner 4] - Preparing Source"
-          verapol_source_repository_extra
+          verapol_source_repository_extra "/tmp/verapol-out/extra.txt"
 
           # push to target repo
           echo "[Runner 5] - Push to Target Repository"
           verapol_commit_repository_data "/tmp/verapol-out/based.txt" "/tmp/verapol-out/extra.txt"
-
-
