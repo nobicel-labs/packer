@@ -78,7 +78,7 @@ jobs:
 
           # prepare source 
           echo "[Runner Step 2] - Preparing Source"
-          chmod +x engine/repo/repository-source.sh
+          chmod +x engine/repo/taskrun-makeindex.sh
 
           # execute source 
           echo "[Runner Step 3] - Preparing Source"
