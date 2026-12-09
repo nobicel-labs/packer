@@ -202,7 +202,7 @@ jobs:
     steps:
       - name: Dispatch taskrun-cooldowns.yml
         env:
-          GH_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
           TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
           PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
           MATRIX_RUNER: ${{ inputs.matrix_runers || '20' }}
