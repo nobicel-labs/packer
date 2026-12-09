@@ -145,14 +145,17 @@ verapol_source_repository_lists() {
     fi
 
     echo "--[Step 6] - Fetching Distro Repolist"
-    repos_lists=$(curl -fsSL \
+    repos_lists=$(curl -sSL \
         -H "Accept: application/vnd.github.raw+json" \
         ${github_token:+-H "Authorization: Bearer ${github_token}"} \
-        "https://api.github.com/repos/${target_paths}/contents/${repost_finds}")
+        "https://api.github.com/repos/${target_paths}/contents/${repost_finds}" || true)
 
-    if [[ -z "${repos_lists//[[:space:]]/}" ]]; then
-        echo "::error::Target file (${distro_repos}) in ${target_paths} is empty." >&2
-        return 1
+    if [[ "$repos_lists" == *"\"message\":"* && "$repos_lists" == *"\"status\":"* ]]; then
+        echo "Info: Target file (${distro_repos}) not found in ${target_paths}, treating registered repo list as empty."
+        repos_lists=""
+    elif [[ -z "${repos_lists//[[:space:]]/}" ]]; then
+        echo "Info: Target file (${distro_repos}) in ${target_paths} is empty, treating registered repo list as empty."
+        repos_lists=""
     fi
 
     echo "--[Step 6] - Distro Environment Registration"
