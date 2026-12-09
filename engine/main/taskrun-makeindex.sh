@@ -356,7 +356,7 @@ verapol_commit_repository_refi() {
     local commit_now="${COMMIT_NOWS:-true}"
 
     # Gabungkan isi based.txt (DISTRO_PACK) dan blocks.txt (FILTER_PACK)
-    _verapol_merge_repository_refi "$refine_file"
+    _verapol_merged_repository_refin "$refine_file"
     echo "Merged based.txt + blocks.txt: $(wc -l < "$refine_file") packages -> $refine_file"
 
     if [[ "$commit_now" != "true" ]]; then
