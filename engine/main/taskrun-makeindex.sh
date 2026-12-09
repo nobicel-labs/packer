@@ -310,7 +310,7 @@ verapol_makedb_repository_corest() {
 
     # bertugas untuk delete package yang di filter dari database core.db arch dan merename database menjadi corest.db
     # upload database tersebut ke github pages dalam directory hooker 
-    echo "corest db"
+    echo "modif corest.db"
 }
 
 
@@ -318,6 +318,10 @@ verapol_makedb_repository_auxil() {
 
     # bertugas untuk delete package yang di filter dari database extra.db arch dan merename database menjadi auxile.db
     # upload database tersebut ke github pages dalam directory hooker
-    echo "corest db"
+    echo "modif auxile.db"
 
+}
+
+verapol_commit_package_database() {
+    echo "commit corest.db and auxile.db"
 }

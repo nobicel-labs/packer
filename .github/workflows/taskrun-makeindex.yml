@@ -133,9 +133,11 @@ jobs:
 
 
           # create corest.db
+          verapol_makedb_repository_corest
 
 
           # create auxile.db
+          verapol_makedb_repository_auxil
 
 
           $ push db to hooker directory
