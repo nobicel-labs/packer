@@ -1,0 +1,92 @@
+name: Create Repostory Directory
+
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro_target:
+        description: "Distro List"
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - "radova-packs"
+          - "ravens-packs"
+      packer_group:
+        description: "Package Group"
+        required: true
+        default: "extra"
+        type: choice
+        options:
+          - "all"
+          - "based"
+          - "extra"
+          - "distro"
+      building_from:
+        description: "Starting From"
+        required: false
+        default: "1"
+        type: string
+      iterate_steps:
+        description: "Masive Build"
+        required: false
+        type: choice
+        options:
+          - true
+          - false
+      limiter_build:
+        description: "Cooldown After"
+        required: false
+        default: "20"
+        type: string
+      custom_owners:
+        description: "Author Name"
+        required: false
+        default: ""
+        type: string
+      custom_emails:
+        description: "Author Email"
+        required: false
+        default: ""
+        type: string
+      custom_target:
+        description: "Organization"
+        required: false
+        default: ""
+        type: string
+      custom_source:
+        description: "Source Directory"
+        required: false
+        default: "source"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  create-repository:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create Repositories
+        env:
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          ITTERS_STATS: ${{ inputs.iterate_steps || false }}
+          OWNERS_REPOS: ${{ github.repository_owner }}
+          CUSTOM_ORGAN: ${{ inputs.custom_target }}
+          CUSTOM_USERS: ${{ inputs.custom_owners }}
+          CUSTOM_EMAIL: ${{ inputs.custom_emails }}
+          DISTRO_ORGAN: ${{ inputs.distro_target }}
+          CUSTOM_REPOS: ${{ inputs.custom_source }}
+          COLING_DOWNS: ${{ inputs.limiter_build }}
+          BUILDS_FROMS: ${{ inputs.building_from }}
+          TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
+          TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
+          TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+        run: |
+          set -euo pipefail
+          chmod +x engine/repo/repository-creator.sh
+          ./engine/repo/repository-creator.sh

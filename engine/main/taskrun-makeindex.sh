@@ -6,7 +6,7 @@ set -euo pipefail
 
 
 
-_verapol_filter_package_distro() {
+_verapol_filter_repository_based() {
 
     local repo_name="$1"
     local outs_file="$2"
@@ -58,7 +58,7 @@ _verapol_source_repository_block() {
     local target_paths=$1
     local github_token="${GITHUB_TOKEN:-}"
     local custom_repos="${CUSTOM_REPOS:-}"
-    local filter_files="$custom_repos/filter.txt"
+    local filter_files="$custom_repos/refine.txt"
    
     echo "--[Step 1] - Fetching Distro Package Filter"
     echo "testing at : https://api.github.com/repos/${target_paths}/contents/${filter_files}"
@@ -97,7 +97,7 @@ verapol_source_repository_check() {
     local custom_repos="${CUSTOM_REPOS:-}"
     local owners_repos="${OWNERS_REPOS:-}"
     local github_token="${GITHUB_TOKEN:-}"
-    local distro_files="$custom_repos/distro.txt"
+    local distro_files="$custom_repos/based.txt"
     local search_paths=""
     local distro_packs=""
     local target_paths=""
@@ -221,17 +221,17 @@ verapol_source_repository_check() {
 
 verapol_source_repository_cores() {
 
-    local outs_file="${1:-based.txt}"
-    _verapol_filter_package_distro "core" "$outs_file"
-    echo "Populated [core] outside DISTRO_PACK: $(wc -l < "$outs_file") packages -> $outs_file"
+    local outs_file="${1:-cores.txt}"
+    _verapol_filter_repository_based "core" "$outs_file"
+    echo "Populated [cores] outside DISTRO_PACK: $(wc -l < "$outs_file") packages -> $outs_file"
 }
 
 
-verapol_source_repository_extra() {
+verapol_source_repository_auxil() {
 
-    local outs_file="${1:-extra.txt}"
-    _verapol_filter_package_distro "extra" "$outs_file"
-    echo "Populated [extra] outside DISTRO_PACK: $(wc -l < "$outs_file") packages -> $outs_file"
+    local outs_file="${1:-auxile.txt}"
+    _verapol_filter_repository_based "extra" "$outs_file"
+    echo "Populated [auxile] outside DISTRO_PACK: $(wc -l < "$outs_file") packages -> $outs_file"
 }
 
 
