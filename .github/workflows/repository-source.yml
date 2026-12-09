@@ -50,6 +50,7 @@ jobs:
     outputs:
       distro_dirs: ${{ steps.upstreams.outputs.distro_dirs }}
       distro_pack: ${{ steps.upstreams.outputs.distro_pack }}
+      filter_pack: ${{ steps.upstreams.outputs.filter_pack }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -98,6 +99,7 @@ jobs:
           GITHUB_KEYS: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
           DISTRO_DIRS: ${{ needs.validate-upstream.outputs.distro_dirs }}
           DISTRO_PACK: ${{ needs.validate-upstream.outputs.distro_pack }}
+          FILTER_PACK: ${{ needs.validate-upstream.outputs.filter_pack }}
           AUTHOR_MAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
           AUTHOR_NAME: ${{ inputs.custom_users || 'almuhdilkarim' }}
           COMMIT_NOWS: ${{ inputs.commit_changes }}

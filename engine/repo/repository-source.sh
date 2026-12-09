@@ -38,8 +38,37 @@ _verapol_filter_package_distro() {
 
 _verapol_source_repository_block() {
 
-    echo 'TESTIN CORE DIRS'
-    echo $1
+    local target_paths=$1
+    local github_token="${GITHUB_TOKEN:-}"
+    local custom_repos="${CUSTOM_REPOS:-}"
+    local filter_files="$custom_repos/filter.txt"
+   
+
+    echo "--[Step 5] - Fetching Distro Package List"
+    filter_items=$(curl -fsSL \
+        -H "Accept: application/vnd.github.raw+json" \
+        ${github_token:+-H "Authorization: Bearer ${github_token}"} \
+        "https://api.github.com/repos/${target_paths}/contents/${target_finds}")
+
+    if [[ -z "${filter_items//[[:space:]]/}" ]]; then
+        echo "::warning::Filter file (${filter_files}) in ${target_paths} is empty." >&2
+        return 0
+    fi
+
+    echo "--[Step 6] - Environment Registration"
+
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+        local eof_marker="EOF_DISTRO_${RANDOM}_${RANDOM}"
+        {
+            printf 'filter_pack<<%s\n%s\n%s\n' "$eof_marker" "$filter_items" "$eof_marker"
+        } >> "$GITHUB_OUTPUT"
+    fi
+
+
+    echo "--[Step 7] - Data Verification"
+    echo "Filter Pack:"
+    printf '%s\n' "$distro_items"
+    
 }
 
 
