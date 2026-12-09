@@ -4,8 +4,6 @@
 
 set -euo pipefail
 
-verapol_target_path="${VERAPOL_TARGET_PATH:-}"
-verapol_refine_pack="${VERAPOL_REFINE_PACK:-}"
 
 ## REPODISTRO DATABASE
 verapol_source_repolinux_baseed() {
@@ -142,22 +140,289 @@ verapol_source_repolinux_checks() {
 
 verapol_source_archlinux_corest() {
 
-    echo "database corest"
-    
     local target_path="$1"
     local refine_pack="$2"
+    local architechtu="${ARCHIE_MODEL:-${ARCH_ARCH:-x86_64}}"
+    local commit_nows="${COMMIT_REPOS:-true}"
+    local github_keys="${GITHUB_KEYS:-${GITHUB_TOKEN:-}}"
+    local author_name="${AUTHOR_USERS:-almuhdilkarim}"
+    local author_mail="${AUTHOR_MAILS:-null@yuros.org}"
+    local source_path=""
+    local target_repo=""
+    local temp_folder=""
+    local source_file=""
+    local target_file=""
+    local refine_list=""
+    local remove_list=""
+    local db_packages=""
+    local mirror_urls=""
+    local fetch_state=0
+    local -a mirrors=(
+        "https://geo.mirror.pkgbuild.com"
+        "https://mirror.rackspace.com/archlinux"
+        "https://archlinux.mailtunnel.eu"
+    )
+    local -a remove_pkgs=()
 
-    echo "database corest | refine_pack count: $(printf '%s\n' "$refine_pack" | sed '/^[[:space:]]*$/d' | wc -l)"
+    # Override the default mirror list when ARCH_MIRRORS is provided
+    if [[ -n "${ARCH_MIRRORS:-}" ]]; then
+        read -r -a mirrors <<< "$ARCH_MIRRORS"
+    fi
+
+    # Determine the target GitHub Pages repository from explicit config or distro context
+    if [[ -n "${PAGES_REPO:-}" ]]; then
+        target_repo="$PAGES_REPO"
+    elif [[ "$target_path" == *.github.io ]]; then
+        target_repo="$target_path"
+    elif [[ -n "${DISTRO_ORGAN:-}" ]]; then
+        target_repo="${DISTRO_ORGAN}/${DISTRO_ORGAN}.github.io"
+    elif [[ -n "$target_path" ]]; then
+        source_path="${target_path%%/*}"
+        target_repo="${source_path}/${source_path}.github.io"
+    fi
+
+    if [[ -z "$target_repo" ]]; then
+        echo "::error::Target repository GitHub Pages tidak dapat ditentukan." >&2
+        return 1
+    fi
+
+    # Create an isolated temporary workspace and define working file paths
+    temp_folder="$(mktemp -d)"
+    source_file="${temp_folder}/core.db.tar.gz"
+    target_file="${temp_folder}/corest.db.tar.gz"
+    refine_list="${temp_folder}/refine.list"
+    remove_list="${temp_folder}/remove.list"
+
+    # Download core.db across configured mirrors until one succeeds
+    echo "--[corest Step 1] - Downloading core.db"
+    for source_path in "${mirrors[@]}"; do
+        source_path="${source_path%/}"
+        mirror_urls="${source_path}/core/os/${architechtu}/core.db"
+        echo "Mencoba mirror: $mirror_urls"
+
+        if curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 \
+            "$mirror_urls" -o "$source_file" && [[ -s "$source_file" ]]; then
+            echo "Berhasil mengunduh core.db dari ${source_path}"
+            fetch_state=1
+            break
+        fi
+
+        rm -f "$source_file"
+        echo "::warning::Gagal mengunduh dari ${source_path}, mencoba fallback..." >&2
+    done
+
+    if [[ "$fetch_state" -ne 1 ]]; then
+        echo "::error::Semua mirror gagal mengunduh core.db" >&2
+        rm -rf "$temp_folder"
+        return 1
+    fi
+
+    cp -f "$source_file" "$target_file"
+
+    # Parse refine_pack entries and remove matching packages from the database archive
+    printf '%s\n' "$refine_pack" \
+        | tr -d '\r' \
+        | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+        | grep -v '^$' \
+        | LC_ALL=C sort -u > "$refine_list"
+
+    db_packages="$(tar -ztf "$source_file" | sed 's|/.*||' | sed -E 's/-[^-]+-[^-]+$//' | LC_ALL=C sort -u)"
+    if [[ -s "$refine_list" ]]; then
+        comm -12 <(printf '%s\n' "$db_packages") "$refine_list" > "$remove_list"
+        mapfile -t remove_pkgs < "$remove_list"
+    fi
+
+    if [[ "${#remove_pkgs[@]}" -gt 0 ]]; then
+        echo "Menghapus ${#remove_pkgs[@]} paket dari corest.db..."
+        repo-remove -q "$target_file" "${remove_pkgs[@]}"
+    else
+        echo "Tidak ada paket di refine_pack yang cocok di core.db."
+    fi
+
+    # Create the corest.db symlink and publish updated files to hooker/
+    ln -sf "corest.db.tar.gz" "${temp_folder}/corest.db"
+
+    if [[ "$commit_nows" != "true" ]]; then
+        echo "Lewati push karena commit_changes='$commit_nows'."
+        rm -rf "$temp_folder"
+        return 0
+    fi
+
+    if [[ -z "$github_keys" ]]; then
+        echo "::error::Token GitHub kosong; gagal push ke ${target_repo}." >&2
+        rm -rf "$temp_folder"
+        return 1
+    fi
+
+    echo "--[corest Step 3] - Pushing corest.db to ${target_repo}/hooker/"
+    git clone --depth=1 "https://x-access-token:${github_keys}@github.com/${target_repo}.git" "${temp_folder}/repo"
+
+    mkdir -p "${temp_folder}/repo/hooker"
+    cp -f "$target_file" "${temp_folder}/repo/hooker/corest.db.tar.gz"
+    cp -P "${temp_folder}/corest.db" "${temp_folder}/repo/hooker/corest.db"
+
+    (
+        cd "${temp_folder}/repo"
+        git config user.name "$author_name"
+        git config user.email "$author_mail"
+        git add hooker/corest.db hooker/corest.db.tar.gz
+
+        # Only commit and push when staged changes exist
+        if git diff --cached --quiet; then
+            echo "Tidak ada perubahan pada hooker/corest.db di ${target_repo}."
+        else
+            git commit -m "chore(hooker): update corest.db from arch core.db"
+            git push origin HEAD
+            echo "Berhasil mengunggah corest.db ke ${target_repo}/hooker/."
+        fi
+    )
+
+    # Remove temporary workspace before exiting
+    rm -rf "$temp_folder"
 }
 
 
 verapol_source_archlinux_auxile() {
 
-    echo "database axuile"
     local target_path="$1"
     local refine_pack="$2"
+    local architechtu="${ARCHIE_MODEL:-${ARCH_ARCH:-x86_64}}"
+    local commit_nows="${COMMIT_REPOS:-true}"
+    local github_keys="${GITHUB_KEYS:-${GITHUB_TOKEN:-}}"
+    local author_name="${AUTHOR_USERS:-almuhdilkarim}"
+    local author_mail="${AUTHOR_MAILS:-null@yuros.org}"
+    local source_path=""
+    local target_repo=""
+    local temp_folder=""
+    local source_file=""
+    local target_file=""
+    local refine_list=""
+    local remove_list=""
+    local db_packages=""
+    local mirror_urls=""
+    local fetch_state=0
+    local -a mirrors=(
+        "https://geo.mirror.pkgbuild.com"
+        "https://mirror.rackspace.com/archlinux"
+        "https://archlinux.mailtunnel.eu"
+    )
+    local -a remove_pkgs=()
 
-    echo "database auxile | refine_pack count: $(printf '%s\n' "$refine_pack" | sed '/^[[:space:]]*$/d' | wc -l)"
+    # Override the default mirror list when ARCH_MIRRORS is provided
+    if [[ -n "${ARCH_MIRRORS:-}" ]]; then
+        read -r -a mirrors <<< "$ARCH_MIRRORS"
+    fi
+
+    # Determine the target GitHub Pages repository from explicit config or distro context
+    if [[ -n "${PAGES_REPO:-}" ]]; then
+        target_repo="$PAGES_REPO"
+    elif [[ "$target_path" == *.github.io ]]; then
+        target_repo="$target_path"
+    elif [[ -n "${DISTRO_ORGAN:-}" ]]; then
+        target_repo="${DISTRO_ORGAN}/${DISTRO_ORGAN}.github.io"
+    elif [[ -n "$target_path" ]]; then
+        source_path="${target_path%%/*}"
+        target_repo="${source_path}/${source_path}.github.io"
+    fi
+
+    if [[ -z "$target_repo" ]]; then
+        echo "::error::Target repository GitHub Pages tidak dapat ditentukan." >&2
+        return 1
+    fi
+
+    # Create an isolated temporary workspace and define working file paths
+    temp_folder="$(mktemp -d)"
+    source_file="${temp_folder}/extra.db.tar.gz"
+    target_file="${temp_folder}/auxile.db.tar.gz"
+    refine_list="${temp_folder}/refine.list"
+    remove_list="${temp_folder}/remove.list"
+
+    # Download extra.db across configured mirrors until one succeeds
+    echo "--[auxile Step 1] - Downloading extra.db"
+    for source_path in "${mirrors[@]}"; do
+        source_path="${source_path%/}"
+        mirror_urls="${source_path}/extra/os/${architechtu}/extra.db"
+        echo "Mencoba mirror: $mirror_urls"
+
+        if curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 \
+            "$mirror_urls" -o "$source_file" && [[ -s "$source_file" ]]; then
+            echo "Berhasil mengunduh extra.db dari ${source_path}"
+            fetch_state=1
+            break
+        fi
+
+        rm -f "$source_file"
+        echo "::warning::Gagal mengunduh dari ${source_path}, mencoba fallback..." >&2
+    done
+
+    if [[ "$fetch_state" -ne 1 ]]; then
+        echo "::error::Semua mirror gagal mengunduh extra.db" >&2
+        rm -rf "$temp_folder"
+        return 1
+    fi
+
+    cp -f "$source_file" "$target_file"
+
+    # Parse refine_pack entries and remove matching packages from the database archive
+    printf '%s\n' "$refine_pack" \
+        | tr -d '\r' \
+        | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+        | grep -v '^$' \
+        | LC_ALL=C sort -u > "$refine_list"
+
+    db_packages="$(tar -ztf "$source_file" | sed 's|/.*||' | sed -E 's/-[^-]+-[^-]+$//' | LC_ALL=C sort -u)"
+    if [[ -s "$refine_list" ]]; then
+        comm -12 <(printf '%s\n' "$db_packages") "$refine_list" > "$remove_list"
+        mapfile -t remove_pkgs < "$remove_list"
+    fi
+
+    if [[ "${#remove_pkgs[@]}" -gt 0 ]]; then
+        echo "Menghapus ${#remove_pkgs[@]} paket dari auxile.db..."
+        repo-remove -q "$target_file" "${remove_pkgs[@]}"
+    else
+        echo "Tidak ada paket di refine_pack yang cocok di extra.db."
+    fi
+
+    # Create the auxile.db symlink and publish updated files to hooker/
+    ln -sf "auxile.db.tar.gz" "${temp_folder}/auxile.db"
+
+    if [[ "$commit_nows" != "true" ]]; then
+        echo "Lewati push karena commit_changes='$commit_nows'."
+        rm -rf "$temp_folder"
+        return 0
+    fi
+
+    if [[ -z "$github_keys" ]]; then
+        echo "::error::Token GitHub kosong; gagal push ke ${target_repo}." >&2
+        rm -rf "$temp_folder"
+        return 1
+    fi
+
+    echo "--[auxile Step 3] - Pushing auxile.db to ${target_repo}/hooker/"
+    git clone --depth=1 "https://x-access-token:${github_keys}@github.com/${target_repo}.git" "${temp_folder}/repo"
+
+    mkdir -p "${temp_folder}/repo/hooker"
+    cp -f "$target_file" "${temp_folder}/repo/hooker/auxile.db.tar.gz"
+    cp -P "${temp_folder}/auxile.db" "${temp_folder}/repo/hooker/auxile.db"
+
+    (
+        cd "${temp_folder}/repo"
+        git config user.name "$author_name"
+        git config user.email "$author_mail"
+        git add hooker/auxile.db hooker/auxile.db.tar.gz
+
+        # Only commit and push when staged changes exist
+        if git diff --cached --quiet; then
+            echo "Tidak ada perubahan pada hooker/auxile.db di ${target_repo}."
+        else
+            git commit -m "chore(hooker): update auxile.db from arch extra.db"
+            git push origin HEAD
+            echo "Berhasil mengunggah auxile.db ke ${target_repo}/hooker/."
+        fi
+    )
+
+    # Remove temporary workspace before exiting
+    rm -rf "$temp_folder"
 }
 
 
