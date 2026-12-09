@@ -67,8 +67,7 @@ _verapol_source_repository_block() {
 
     echo "--[Step 7] - Data Verification"
     echo "Filter Pack:"
-    printf '%s\n' "$distro_items"
-    
+    printf '%s\n' "$filter_items"
 }
 
 
