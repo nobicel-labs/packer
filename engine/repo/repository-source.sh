@@ -15,33 +15,41 @@ _verapol_filter_package_distro() {
 
     local temp_repo
     local temp_dist
+    local temp_filt
+    local temp_excl
     temp_repo="$(mktemp)"
     temp_dist="$(mktemp)"
-
+    temp_filt="$(mktemp)"
+    temp_excl="$(mktemp)"
 
     pacman -Sy --noconfirm >/dev/null
     pacman -Slq "$repo_name" | LC_ALL=C sort -u > "$temp_repo"
 
+    : > "$temp_dist"
     if [[ -n "${core_pack//[[:space:]]/}" ]]; then
         printf '%s\n' "$core_pack" \
+            | tr -d '\r' \
             | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
             | grep -v '^$' \
             | LC_ALL=C sort -u > "$temp_dist"
-
-    elif [[ -n "${filt_pack//[[:space:]]/}" ]]; then
-        printf '%s\n' "$filt_pack" \
-            | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-            | grep -v '^$' \
-            | LC_ALL=C sort -u > "$temp_dist"
-
-    else
-        : > "$temp_dist"
     fi
 
-    # Ambil paket yang ada di repo Arch ($temp_repo) tapi TIDAK ada di DISTRO_PACK ($temp_dist)
-    LC_ALL=C comm -23 "$temp_repo" "$temp_dist" > "$outs_file"
+    : > "$temp_filt"
+    if [[ -n "${filt_pack//[[:space:]]/}" ]]; then
+        printf '%s\n' "$filt_pack" \
+            | tr -d '\r' \
+            | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+            | grep -v '^$' \
+            | LC_ALL=C sort -u > "$temp_filt"
+    fi
 
-    rm -f "$temp_repo" "$temp_dist"
+    # Gabungkan daftar paket dari DISTRO_PACK dan FILTER_PACK yang akan dihilangkan
+    LC_ALL=C sort -u "$temp_dist" "$temp_filt" > "$temp_excl"
+
+    # Ambil paket di repo yang TIDAK ada di DISTRO_PACK maupun FILTER_PACK
+    LC_ALL=C comm -23 "$temp_repo" "$temp_excl" > "$outs_file"
+
+    rm -f "$temp_repo" "$temp_dist" "$temp_filt" "$temp_excl"
 }
 
 
