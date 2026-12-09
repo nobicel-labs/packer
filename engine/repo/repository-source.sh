@@ -11,6 +11,7 @@ _verapol_filter_package_distro() {
     local repo_name="$1"
     local outs_file="$2"
     local core_pack="${DISTRO_PACK:-}"
+    local filt_pack="${FILTER_PACK:-}"
 
     local temp_repo
     local temp_dist
@@ -26,6 +27,13 @@ _verapol_filter_package_distro() {
             | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
             | grep -v '^$' \
             | LC_ALL=C sort -u > "$temp_dist"
+
+    else if [[ -n "${filt_pack//[[:space:]]/}" ]]; then
+        printf '%s\n' "$filt_pack" \
+            | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+            | grep -v '^$' \
+            | LC_ALL=C sort -u > "$temp_dist"
+            
     else
         : > "$temp_dist"
     fi
@@ -35,6 +43,7 @@ _verapol_filter_package_distro() {
 
     rm -f "$temp_repo" "$temp_dist"
 }
+
 
 _verapol_source_repository_block() {
 
@@ -64,12 +73,10 @@ _verapol_source_repository_block() {
         } >> "$GITHUB_OUTPUT"
     fi
 
-
     echo "--[Step 7] - Data Verification"
     echo "Filter Pack:"
     printf '%s\n' "$filter_items"
 }
-
 
 
 verapol_source_repository_check() {
