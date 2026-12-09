@@ -5,6 +5,7 @@
 set -euo pipefail
 
 
+
 _verapol_filter_package_distro() {
 
     local repo_name="$1"
@@ -35,13 +36,13 @@ _verapol_filter_package_distro() {
     rm -f "$temp_repo" "$temp_dist"
 }
 
-
-verapol_source_repository_block() {
+_verapol_source_repository_block() {
 
     local core_dirs="${DISTRO_DIRS:-}"
     echo 'TESTIN CORE DIRS'
     echo $core_dirs
 }
+
 
 
 verapol_source_repository_check() {
@@ -168,6 +169,8 @@ verapol_source_repository_check() {
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
     printf '%s\n' "$distro_items"
+
+    _verapol_source_repository_block
 }
 
 

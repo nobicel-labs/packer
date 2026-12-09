@@ -83,7 +83,6 @@ jobs:
           # execute source 
           echo "[Runner Step 3] - Preparing Source"
           verapol_source_repository_check
-          verapol_source_repository_block
 
   populate-package:
     needs: validate-upstream
