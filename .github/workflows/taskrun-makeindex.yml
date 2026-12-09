@@ -131,13 +131,6 @@ jobs:
           echo "[Runner Step 5] - Push to Target Repository"
           verapol_commit_repository_data "/tmp/verapol-out/corest.txt" "/tmp/verapol-out/auxile.txt"
 
-
-          # create corest.db
-          verapol_makedb_repository_corest
-
-
-          # create auxile.db
-          verapol_makedb_repository_auxil
-
-
-          $ push db to hooker directory
+          # push refine to source
+          echo "[Runner Step 6] - Push Merged Filter Package"
+          verapol_commit_repository_refi "/tmp/verapol-out/refine.txt"

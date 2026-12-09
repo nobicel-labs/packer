@@ -10,6 +10,7 @@ _verapol_filter_repository_based() {
 
     local repo_name="$1"
     local outs_file="$2"
+    local excl_out_file="${3:-}"
     local core_pack="${DISTRO_PACK:-}"
     local filt_pack="${FILTER_PACK:-}"
 
@@ -43,8 +44,13 @@ _verapol_filter_repository_based() {
             | LC_ALL=C sort -u > "$temp_filt"
     fi
 
-    # Gabungkan daftar paket dari DISTRO_PACK dan FILTER_PACK yang akan dihilangkan
+    # Gabungkan daftar paket dari DISTRO_PACK dan FILTER_PACK yang difilter/dikeluarkan
     LC_ALL=C sort -u "$temp_dist" "$temp_filt" > "$temp_excl"
+
+    if [[ -n "$excl_out_file" ]]; then
+        mkdir -p "$(dirname "$excl_out_file")"
+        cp -f "$temp_excl" "$excl_out_file"
+    fi
 
     # Ambil paket di repo yang TIDAK ada di DISTRO_PACK maupun FILTER_PACK
     LC_ALL=C comm -23 "$temp_repo" "$temp_excl" > "$outs_file"
@@ -53,12 +59,48 @@ _verapol_filter_repository_based() {
 }
 
 
+_verapol_merged_repository_refin() {
+
+    local outs_file="$1"
+    local core_pack="${DISTRO_PACK:-}"
+    local filt_pack="${FILTER_PACK:-}"
+
+    local temp_dist
+    local temp_filt
+    temp_dist="$(mktemp)"
+    temp_filt="$(mktemp)"
+
+    : > "$temp_dist"
+    if [[ -n "${core_pack//[[:space:]]/}" ]]; then
+        printf '%s\n' "$core_pack" \
+            | tr -d '\r' \
+            | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+            | grep -v '^$' \
+            | LC_ALL=C sort -u > "$temp_dist"
+    fi
+
+    : > "$temp_filt"
+    if [[ -n "${filt_pack//[[:space:]]/}" ]]; then
+        printf '%s\n' "$filt_pack" \
+            | tr -d '\r' \
+            | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+            | grep -v '^$' \
+            | LC_ALL=C sort -u > "$temp_filt"
+    fi
+
+    mkdir -p "$(dirname "$outs_file")"
+    LC_ALL=C sort -u "$temp_dist" "$temp_filt" > "$outs_file"
+
+    rm -f "$temp_dist" "$temp_filt"
+}
+
+
 _verapol_source_repository_block() {
 
     local target_paths=$1
     local github_token="${GITHUB_TOKEN:-}"
     local custom_repos="${CUSTOM_REPOS:-}"
-    local filter_files="$custom_repos/refine.txt"
+    local filter_files="$custom_repos/blocks.txt"
    
     echo "--[Step 1] - Fetching Distro Package Filter"
     echo "testing at : https://api.github.com/repos/${target_paths}/contents/${filter_files}"
@@ -305,23 +347,73 @@ verapol_commit_repository_data() {
 }
 
 
+verapol_commit_repository_refi() {
 
-verapol_makedb_repository_corest() {
+    local refine_file="${1:-/tmp/verapol-out/refine.txt}"
+    local packs_repo="${DISTRO_DIRS:-}"
+    local packs_path="${CUSTOM_REPO:-source}"
+    local repos_keys="${GITHUB_KEYS:-}"
+    local commit_now="${COMMIT_NOWS:-true}"
 
-    # bertugas untuk delete package yang di filter dari database core.db arch dan merename database menjadi corest.db
-    # upload database tersebut ke github pages dalam directory hooker 
-    echo "modif corest.db"
-}
+    # Gabungkan isi based.txt (DISTRO_PACK) dan blocks.txt (FILTER_PACK)
+    _verapol_merge_repository_refi "$refine_file"
+    echo "Merged based.txt + blocks.txt: $(wc -l < "$refine_file") packages -> $refine_file"
 
+    if [[ "$commit_now" != "true" ]]; then
+        echo "Skipping commit/push of refine.txt because commit_changes is '$commit_now'."
+        return 0
+    fi
 
-verapol_makedb_repository_auxil() {
+    if [[ -z "$packs_repo" ]]; then
+        echo "::error::DISTRO_DIRS (target repository) is empty." >&2
+        return 1
+    fi
 
-    # bertugas untuk delete package yang di filter dari database extra.db arch dan merename database menjadi auxile.db
-    # upload database tersebut ke github pages dalam directory hooker
-    echo "modif auxile.db"
+    if [[ -z "$repos_keys" ]]; then
+        echo "::error::GITHUB_KEYS is empty; cannot push to ${packs_repo}." >&2
+        return 1
+    fi
 
-}
+    local clean_path="${packs_path#/}"
+    clean_path="${clean_path%/}"
 
-verapol_commit_package_database() {
-    echo "commit corest.db and auxile.db"
+    if [[ -z "$clean_path" ]]; then
+        clean_path="source"
+    fi
+
+    local author_name="${AUTHOR_NAME:-almuhdilkarim}"
+    local author_mail="${AUTHOR_MAIL:-null@yuros.org}"
+
+    if [[ -z "${author_name//[[:space:]]/}" ]]; then
+        author_name="almuhdilkarim"
+    fi
+    if [[ -z "${author_mail//[[:space:]]/}" ]]; then
+        author_mail="null@yuros.org"
+    fi
+
+    local work_dirs
+    work_dirs="$(mktemp -d)"
+
+    git clone --depth=1 "https://x-access-token:${repos_keys}@github.com/${packs_repo}.git" "$work_dirs/repo"
+
+    mkdir -p "$work_dirs/repo/${clean_path}"
+    cp -f "$refine_file" "$work_dirs/repo/${clean_path}/refine.txt"
+
+    (
+        cd "$work_dirs/repo"
+        git config user.name  "$author_name"
+        git config user.email "$author_mail"
+
+        git add "${clean_path}/refine.txt"
+
+        if git diff --cached --quiet; then
+            echo "No changes in ${clean_path}/refine.txt for ${packs_repo}."
+        else
+            git commit -m "chore(${clean_path}): merge based.txt and blocks.txt into refine.txt"
+            git push origin HEAD
+            echo "Pushed refine.txt to ${packs_repo} (${clean_path}/)."
+        fi
+    )
+
+    rm -rf "$work_dirs"
 }
