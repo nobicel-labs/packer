@@ -110,7 +110,7 @@ jobs:
           COMMIT_NOWS: ${{ inputs.commit_changes }}
           CUSTOM_REPO: ${{ inputs.custom_source }}
         run: |
-          pacman -Syu --noconfirm --needed bash ca-certificates coreutils grep pacman
+          pacman -Syu --noconfirm --needed bash ca-certificates coreutils grep pacman tree
 
           # source data
           tree -a engine
