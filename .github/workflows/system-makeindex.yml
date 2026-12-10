@@ -68,11 +68,9 @@ jobs:
 
           pacman -Syu --noconfirm --needed bash ca-certificates coreutils curl git grep pacman
 
-          chmod +x engine/main/taskrun-makeindex.sh
-
           if [[ -f engine/help/telegram-notifier.sh ]]; then
             source engine/help/telegram-notifier.sh
           fi
 
-          source engine/main/taskrun-makeindex.sh
+          source engine/main/indexers.sh
           verapol_source_repository_checks
