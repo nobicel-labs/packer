@@ -230,11 +230,11 @@ jobs:
           fi
 
           PAYLOAD_JSON=$(printf '{"distro_target":"%s","release_model":"%s","archie_models":"%s","package_group":"%s","building_from":"%s","matrix_runers":"%s","custom_source":"%s","custom_postur":"%s"}' \
-            "$next_counts" \
             "$TARGET_ORGAN" \
             "$RELEAS_MODEL" \
             "$ARCHIE_MODEL" \
             "$PACKAG_GROUP" \
+            "$next_counts" \
             "$MATRIX_RUNER" \
             "$CUSTOM_REPOS" \
             "$POSTUR_REPOS")
