@@ -11,10 +11,11 @@ _verapol_repository_creator_desc() {
     local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
     local github_tkn_id="${GITHUB_TOKEN:-}"
     local raw_page_html="${page_data:-}"
+    local py_parse_path="${SCRIPT_DIR:-engine/repo}/parse_archpage.py"
     local pkg_desc_text=""
 
-    # Step 2: Validate page_data and target repository inputs
-    echo "[STEP 2] Validating page_data and target repository parameters..."
+    # Step 2: Validate page_data, target repository, and parser script
+    echo "[STEP 2] Validating page_data, target repository, and parser..."
     if [[ -z "$raw_page_html" ]]; then
         echo "[WARN] page_data is empty. Skipping repository description update."
         return 0
@@ -25,13 +26,14 @@ _verapol_repository_creator_desc() {
         return 1
     fi
 
-    # Step 3: Extract Description from meta tag in page_data
-    echo "[STEP 3] Extracting Description from page_data..."
-    pkg_desc_text="$(printf '%s\n' "$raw_page_html" \
-        | grep -oE '<meta[^>]*name=["'\'']description["'\''][^>]*>' \
-        | head -n 1 \
-        | sed -E 's/.*content=["'\'']([^"'\'']*)["'\''].*/\1/' \
-        | sed -E 's/&amp;/\&/g; s/&lt;/</g; s/&gt;/>/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//' || true)"
+    if [[ ! -f "$py_parse_path" ]]; then
+        echo "[WARN] Parser script not found at ${py_parse_path}. Skipping description update."
+        return 0
+    fi
+
+    # Step 3: Extract Description via external Python parser
+    echo "[STEP 3] Extracting Description via ${py_parse_path} --desc..."
+    pkg_desc_text="$(printf '%s\n' "$raw_page_html" | python3 "$py_parse_path" --desc || true)"
 
     # Step 4: Verify extracted description before updating remote repository
     echo "[STEP 4] Validating extracted description..."
@@ -41,7 +43,7 @@ _verapol_repository_creator_desc() {
     fi
     echo "[INFO] Extracted description: ${pkg_desc_text}"
 
-    # Step 5: Apply description to newly created repository via gh CLI
+    # Step 5: Apply description to target repository via gh CLI
     echo "[STEP 5] Updating description on repository ${full_repo_str}..."
     if [[ -n "$github_tkn_id" ]] && command -v gh >/dev/null 2>&1; then
         gh repo edit "$full_repo_str" --description "$pkg_desc_text"
@@ -55,20 +57,29 @@ _verapol_repository_creator_desc() {
 
 _verapol_repository_creator_rels() {
     # Step 1: Load variables with uniform 13-character names
-    echo "[STEP 1] Loading variables..."
+    echo "[STEP 1] Loading variables for repository releases..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
     local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
-    local compile_lists=",${COMPILE_LIST// /},"
+    local github_tkn_id="${GITHUB_TOKEN:-}"
 
-    # Step 2: Check if package exists in COMPILE_LIST and enable release section
-    echo "[STEP 2] Checking release eligibility for ${pkg_name_vals}..."
-    if [[ -n "$pkg_name_vals" && "$compile_lists" == *",${pkg_name_vals},"* ]]; then
-        echo "[INFO] ${pkg_name_vals} matched COMPILE_LIST. Enabling homepage release..."
-        gh api -X PATCH "repos/${full_repo_str}" -f has_releases=true >/dev/null 2>&1 || true
-    else
-        echo "[INFO] ${pkg_name_vals} skipped."
+    # Step 2: Validate target repository and enable releases feature
+    echo "[STEP 2] Validating target repository ${full_repo_str}..."
+    if [[ -z "$full_repo_str" ]]; then
+        echo "[WARN] Missing target repository. Skipping release enablement."
+        return 0
     fi
+
+    # Step 3: Enable GitHub Releases on target repository via gh CLI
+    echo "[STEP 3] Enabling releases on ${full_repo_str}..."
+    if [[ -n "$github_tkn_id" ]] && command -v gh >/dev/null 2>&1; then
+        gh api -X PATCH "repos/${full_repo_str}" -f has_releases=true >/dev/null 2>&1 || true
+        echo "[INFO] Releases enabled for ${full_repo_str}."
+    else
+        echo "[WARN] GITHUB_TOKEN or gh CLI not available. Skipping release enablement."
+    fi
+
+    return 0
 }
 
 
@@ -79,60 +90,42 @@ _verapol_repository_creator_tags() {
     local target_organs="${TARGET_ORGAN:-}"
     local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
     local raw_page_html="${page_data:-}"
+    local py_parse_path="${SCRIPT_DIR:-engine/repo}/parse_archpage.py"
     local data_tags_val=""
+    local raw_tag_items=""
+    local clean_tag_str=""
     local topic_args_ar=()
 
-    # Step 2: Validate page_data and target repository
-    echo "[STEP 2] Validating page_data and target repository..."
+    # Step 2: Validate page_data, target repository, and parser script
+    echo "[STEP 2] Validating page_data, target repository, and parser..."
     if [[ -z "$raw_page_html" || -z "$full_repo_str" ]]; then
         echo "[WARN] Missing page_data or target repository. Skipping topics."
         return 0
     fi
 
-    # Step 3: Extract Provides value from <table id="pkginfo"> and normalize into data_tags
-    echo "[STEP 3] Extracting Provides from #pkginfo into data_tags..."
-    data_tags_val="$(printf '%s\n' "$raw_page_html" | awk '
-        BEGIN { in_table = 0; in_row = 0; row_buf = ""; val = "" }
-        /<table[^>]*id=["\x27]pkginfo["\x27]/ { in_table = 1; next }
-        in_table && /<\/table>/ { in_table = 0; exit }
-        in_table && /<tr[^>]*>/ { in_row = 1; row_buf = ""; next }
-        in_row && /<\/tr>/ {
-            if (row_buf ~ /<th[^>]*>[[:space:]]*Provides:?[[:space:]]*<\/th>/) {
-                if (match(row_buf, /<td[^>]*>.*<\/td>/)) {
-                    val = substr(row_buf, RSTART, RLENGTH)
-                    gsub(/<[^>]+>/, " ", val)
-                    gsub(/&amp;/, "\\&", val)
-                    gsub(/&lt;/, "<", val)
-                    gsub(/&gt;/, ">", val)
-                    gsub(/&quot;/, "\"", val)
-                    gsub(/&#39;/, "\047", val)
-                    gsub(/[[:space:]]+/, " ", val)
-                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
-                    print val
-                    exit
-                }
-            }
-            in_row = 0
-            next
-        }
-        in_row { row_buf = row_buf " " $0 }
-    ' || true)"
+    if [[ ! -f "$py_parse_path" ]]; then
+        echo "[WARN] Parser script not found at ${py_parse_path}. Skipping topics."
+        return 0
+    fi
 
+    # Step 3: Extract Provides value via external Python parser
+    echo "[STEP 3] Extracting Provides via ${py_parse_path} --tags..."
+    data_tags_val="$(printf '%s\n' "$raw_page_html" | python3 "$py_parse_path" --tags || true)"
     if [[ -z "$data_tags_val" ]]; then
         echo "[WARN] Provides not found in page_data. Skipping topics update."
         return 0
     fi
     echo "[INFO] data_tags=${data_tags_val}"
 
-    # Step 4: Format and apply topics to repository via gh CLI
+    # Step 4: Normalize items into valid GitHub topics and apply via gh CLI
     echo "[STEP 4] Applying topics to ${full_repo_str}..."
-    while IFS= read -r raw_item; do
-        clean_item="$(printf '%s' "$raw_item" \
+    while IFS= read -r raw_tag_items; do
+        clean_tag_str="$(printf '%s' "$raw_tag_items" \
             | tr '[:upper:]' '[:lower:]' \
             | sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//; s/-+/-/g' \
             | cut -c1-50)"
-        if [[ -n "$clean_item" ]]; then
-            topic_args_ar+=(--add-topic "$clean_item")
+        if [[ -n "$clean_tag_str" ]]; then
+            topic_args_ar+=(--add-topic "$clean_tag_str")
         fi
     done < <(printf '%s\n' "$data_tags_val" | tr ',' '\n')
 
@@ -143,64 +136,40 @@ _verapol_repository_creator_tags() {
         echo "[WARN] No valid topics or gh CLI unavailable."
     fi
 
-    echo "Topics"
     return 0
 }
 
 
 _verapol_repository_creator_link() {
-
     # Step 1: Load environment variables with uniform 13-character names
     echo "[STEP 1] Loading variables for repository homepage link..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
     local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
     local raw_page_html="${page_data:-}"
-    local data_link_val=""
+    local py_parse_path="${SCRIPT_DIR:-engine/help}/parsed-archpac.py"
     local clean_link_st=""
 
-    # Step 2: Validate page_data and target repository
-    echo "[STEP 2] Validating page_data and target repository..."
+    # Step 2: Validate page_data, target repository, and Python parser
+    echo "[STEP 2] Validating page_data, target repository, and parser..."
     if [[ -z "$raw_page_html" || -z "$full_repo_str" ]]; then
         echo "[WARN] Missing page_data or target repository. Skipping link."
         return 0
     fi
 
-    # Step 3: Extract Upstream URL value from <table id="pkginfo"> into data_link
-    echo "[STEP 3] Extracting Upstream URL from #pkginfo into data_link..."
-    data_link_val="$(printf '%s\n' "$raw_page_html" | awk '
-        BEGIN { in_table = 0; in_row = 0; row_buf = ""; val = "" }
-        /<table[^>]*id=["\x27]pkginfo["\x27]/ { in_table = 1; next }
-        in_table && /<\/table>/ { in_table = 0; exit }
-        in_table && /<tr[^>]*>/ { in_row = 1; row_buf = ""; next }
-        in_row && /<\/tr>/ {
-            if (row_buf ~ /<th[^>]*>[[:space:]]*Upstream URL:?[[:space:]]*<\/th>/) {
-                if (match(row_buf, /<td[^>]*>.*<\/td>/)) {
-                    val = substr(row_buf, RSTART, RLENGTH)
-                    gsub(/<[^>]+>/, " ", val)
-                    gsub(/&amp;/, "\\&", val)
-                    gsub(/&lt;/, "<", val)
-                    gsub(/&gt;/, ">", val)
-                    gsub(/&quot;/, "\"", val)
-                    gsub(/&#39;/, "\047", val)
-                    gsub(/[[:space:]]+/, " ", val)
-                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
-                    print val
-                    exit
-                }
-            }
-            in_row = 0
-            next
-        }
-        in_row { row_buf = row_buf " " $0 }
-    ' || true)"
-
-    clean_link_st="$(printf '%s' "$data_link_val" | awk '{print $1}')"
-    if [[ -z "$clean_link_st" ]]; then
-        echo "[WARN] Repository link not found in page_data. Skipping homepage update."
+    if [[ ! -f "$py_parse_path" ]]; then
+        echo "[WARN] Parser script not found at ${py_parse_path}. Skipping link."
         return 0
     fi
-    echo "[INFO] data_link=${clean_link_st}"
+
+    # Step 3: Extract Upstream URL via external Python script
+    echo "[STEP 3] Extracting Upstream URL via ${py_parse_path} --link..."
+    clean_link_st="$(printf '%s\n' "$raw_page_html" | python3 "$py_parse_path" --link || true)"
+    if [[ -z "$clean_link_st" ]]; then
+        echo "[WARN] Upstream URL not found in page_data. Skipping homepage update."
+        return 0
+    fi
+    echo "[INFO] Upstream URL=${clean_link_st}"
 
     # Step 4: Set repository website/homepage via gh CLI
     echo "[STEP 4] Setting homepage link on ${full_repo_str}..."
@@ -211,7 +180,6 @@ _verapol_repository_creator_link() {
         echo "[WARN] gh CLI not available. Skipping homepage update."
     fi
 
-    echo "Add Link"
     return 0
 }
 
