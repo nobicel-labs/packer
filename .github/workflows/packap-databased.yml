@@ -1,4 +1,4 @@
-name: Packer Database Makers
+name: Packers Database Makers
 
 on:
   workflow_dispatch:
