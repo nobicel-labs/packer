@@ -44,7 +44,7 @@ jobs:
       WAIT_MINS: ${{ inputs.wait_minutes || '2' }}
       PAYLOAD_RAW: ${{ inputs.inputs_json }}
       TARGET_REF: ${{ inputs.ref || github.ref_name }}
-      NEXT_WF: ${{ inputs.workflow_file || 'taskrun-repobulker.yml' }}
+      NEXT_WF: ${{ inputs.workflow_file || 'bulkers-repomaker.yml' }}
     steps:
       - name: Cool down on separate runner
         run: |

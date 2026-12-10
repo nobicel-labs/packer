@@ -142,7 +142,7 @@ jobs:
           set -euo pipefail
           trap 'echo "::error::Failed at line ${BASH_LINENO[0]}: ${BASH_COMMAND}"' ERR
           source engine/bulk/prepare.sh
-          verapol_source_repo_exec_run
+          verapol_source_repository_init
 
       - name: Build Matrix Slice
         id: matrix_slice
@@ -150,6 +150,7 @@ jobs:
           set -euo pipefail
           source engine/bulk/matrixer.sh
           verapol_matrix_repository_init
+          
 
   matrix-runners:
     needs: prepare-matrix
@@ -290,5 +291,5 @@ jobs:
             -f ref="${GITHUB_REF_NAME}" \
             -f inputs_json="$PAYLOAD_JSON" \
             -f wait_minutes="${COOLER_TIMER}" \
-            -f workflow_file="taskrun-repobulker.yml" \
+            -f workflow_file="bulkers-repomaker.yml" \
             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"

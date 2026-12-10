@@ -247,7 +247,8 @@ verapol_source_repo_pool_run() {
     printf '%s\n' "$item_total_n"
 }
 
-verapol_source_repo_exec_run() {
+
+verapol_source_repository_init() {
     local BUILDS_FROMS="${BUILDS_FROMS:-1}"
     local LIMITS_TESTS="${LIMITS_TESTS:-0}"
     local checks_num_v="${1:-$BUILDS_FROMS}"
