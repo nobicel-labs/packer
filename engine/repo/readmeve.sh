@@ -81,16 +81,15 @@ _verapol_repository_readme_desc() {
         return 0
     fi
 
-    # Extract description via external parser script (--desc)
-    local raw_desc_s=""
-    if [[ -f "$parser_script" ]]; then
-        echo "[STEP] Extracting package description with ${parser_script} --desc..."
-        raw_desc_s="$(printf '%s\n' "$pkg_html_s" | python3 "$parser_script" --desc || true)"
-        echo "[STEP] Raw --desc output: '${raw_desc_s}'"
-    else
-        echo "[WARN] Parser script ('${parser_script}') not found. Skipping [PACKAGE_DESCRIPTOR] update."
+    # Step 3: Extract description from HTML using external Python parser
+    echo "[STEP 3] Extracting description via ${py_script_loc} --desc..."
+    raw_desc_s="$(printf '%s\n' "$raw_page_html" | python3 "$py_script_loc" --desc || true)"
+    if [[ -z "$raw_desc_s" ]]; then
+        echo "[WARN] Description not found in page_data. Skipping description update."
         return 0
     fi
+    echo "[INFO] raw_desc_s=${raw_desc_s}"
+
 
     # Normalize hyphens to spaces and capitalize the first character
     local spaced_desc_s
