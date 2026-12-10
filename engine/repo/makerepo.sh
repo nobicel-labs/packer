@@ -288,6 +288,7 @@ _verapol_repository_creator_page() {
     local github_tkn_id="${GITHUB_TOKEN:-}"
     local page_bld_type="workflow"
     local chk_page_urls=""
+    local put_err_msgs=""
 
     # Step 2: Validate required target repository variable and gh CLI
     echo "[STEP 2] Validating target repository and gh CLI..."
@@ -301,7 +302,7 @@ _verapol_repository_creator_page() {
         return 0
     fi
 
-    # Step 3: Check if GitHub Pages is already enabled on target repository
+    # Step 3: Check if GitHub Pages already exists on target repository
     echo "[STEP 3] Checking existing GitHub Pages status on ${full_repo_str}..."
     chk_page_urls=""
     if [[ -n "$github_tkn_id" ]]; then
@@ -310,29 +311,33 @@ _verapol_repository_creator_page() {
         chk_page_urls="$(gh api "repos/${full_repo_str}/pages" --jq '.html_url // empty' 2>/dev/null || true)"
     fi
 
-    # Step 4: Set source to GitHub Actions (workflow) via PUT if active or POST if new
+    # Step 4: Set source to GitHub Actions (workflow) via PUT if active, or POST if new/404
     if [[ -n "$chk_page_urls" ]]; then
         echo "[STEP 4] Updating existing GitHub Pages source to '${page_bld_type}' via PUT on ${full_repo_str}..."
+        put_err_msgs=""
         if [[ -n "$github_tkn_id" ]]; then
-            GH_TOKEN="$github_tkn_id" gh api -X PUT "repos/${full_repo_str}/pages" \
-                -f "build_type=${page_bld_type}" >/dev/null || return 1
+            put_err_msgs="$(printf '{"build_type":"%s"}' "$page_bld_type" | GH_TOKEN="$github_tkn_id" gh api -X PUT "repos/${full_repo_str}/pages" --input - >/dev/null 2>&1 && echo "OK" || true)"
         else
-            gh api -X PUT "repos/${full_repo_str}/pages" \
-                -f "build_type=${page_bld_type}" >/dev/null || return 1
+            put_err_msgs="$(printf '{"build_type":"%s"}' "$page_bld_type" | gh api -X PUT "repos/${full_repo_str}/pages" --input - >/dev/null 2>&1 && echo "OK" || true)"
         fi
-        echo "[INFO] GitHub Pages source set to GitHub Actions (${page_bld_type}) for ${full_repo_str}."
+
+        if [[ "$put_err_msgs" == "OK" ]]; then
+            echo "[INFO] GitHub Pages source set to GitHub Actions (${page_bld_type}) for ${full_repo_str}."
+            return 0
+        fi
+
+        echo "[WARN] PUT on /pages failed for ${full_repo_str}. Trying POST fallback with build_type=${page_bld_type}..."
     else
         echo "[STEP 4] Enabling GitHub Pages with '${page_bld_type}' source via POST on ${full_repo_str}..."
-        if [[ -n "$github_tkn_id" ]]; then
-            GH_TOKEN="$github_tkn_id" gh api -X POST "repos/${full_repo_str}/pages" \
-                -f "build_type=${page_bld_type}" >/dev/null || return 1
-        else
-            gh api -X POST "repos/${full_repo_str}/pages" \
-                -f "build_type=${page_bld_type}" >/dev/null || return 1
-        fi
-        echo "[INFO] GitHub Pages enabled with GitHub Actions (${page_bld_type}) for ${full_repo_str}."
     fi
 
+    if [[ -n "$github_tkn_id" ]]; then
+        printf '{"build_type":"%s"}' "$page_bld_type" | GH_TOKEN="$github_tkn_id" gh api -X POST "repos/${full_repo_str}/pages" --input - >/dev/null || return 1
+    else
+        printf '{"build_type":"%s"}' "$page_bld_type" | gh api -X POST "repos/${full_repo_str}/pages" --input - >/dev/null || return 1
+    fi
+
+    echo "[INFO] GitHub Pages source set to GitHub Actions (${page_bld_type}) for ${full_repo_str}."
     return 0
 }
 
