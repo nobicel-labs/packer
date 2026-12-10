@@ -1,4 +1,4 @@
-name: Update Repository Sources
+name: System Update Sources
 
 on:
   workflow_dispatch:

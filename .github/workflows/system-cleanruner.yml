@@ -1,4 +1,4 @@
-name: Workflow History Cleansing
+name: System Workflow Cleansing
 
 on:
   # Bisa dijalankan manual lewat tombol di GitHub
