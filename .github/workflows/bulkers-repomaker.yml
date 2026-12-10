@@ -206,41 +206,6 @@ jobs:
           fi
           echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELASE_FORCE})"
 
-  dispatch-database:
-    needs:
-      - prepare-matrix
-      - matrix-runners
-    if: ${{ needs.prepare-matrix.outputs.skip_build == 'true' && needs.matrix-runners.result == 'success' }}
-    runs-on: ubuntu-latest
-    container: archlinux:latest
-    env:
-      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-      TARGET_ORGAN: ${{ inputs.distro_target || inputs.custom_target || github.repository_owner }}
-      AUTHOR_MAILS: ${{ inputs.custom_email  || 'null@yuros.org' }}
-      AUTHOR_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
-      ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
-      TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
-      TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
-      TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
-      COMMIT_REPOS: ${{ 'true' }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Update Package Database
-        shell: bash
-        run: |
-          set -euo pipefail
-          pacman -Syu --noconfirm --needed bash ca-certificates coreutils git grep pacman pacman-contrib tar tree
-
-          if [[ -f engine/help/telegram-notifier.sh ]]; then
-            source engine/help/telegram-notifier.sh
-          fi
-          source engine/pack/database.sh
-
-          mkdir -p /tmp/verapol-out
-          verapol_source_databases_builds
-
 
   dispatch-cooldown:
     needs:
@@ -329,3 +294,48 @@ jobs:
             -f wait_minutes="${COOLER_TIMER}" \
             -f workflow_file="bulkers-repomaker.yml" \
             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"
+
+            
+  dispatch-database:
+    needs:
+      - prepare-matrix
+      - matrix-runners
+      - dispatch-cooldown
+    if: >-
+      ${{
+        always() &&
+        needs.prepare-matrix.result == 'success' &&
+        (
+          needs.prepare-matrix.outputs.skip_build == 'true' ||
+          needs.dispatch-cooldown.outputs.should_update_db == 'true'
+        )
+      }}
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      TARGET_ORGAN: ${{ inputs.distro_target || inputs.custom_target || github.repository_owner }}
+      AUTHOR_MAILS: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      AUTHOR_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
+      TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
+      TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
+      TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+      COMMIT_REPOS: ${{ 'true' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Update Package Database
+        shell: bash
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed bash ca-certificates coreutils git grep pacman pacman-contrib tar tree
+
+          if [[ -f engine/help/telegram-notifier.sh ]]; then
+            source engine/help/telegram-notifier.sh
+          fi
+          source engine/pack/database.sh
+
+          mkdir -p /tmp/verapol-out
+          verapol_source_databases_builds
