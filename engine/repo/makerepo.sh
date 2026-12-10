@@ -76,7 +76,6 @@ _verapol_repository_creator_desc() {
 
 _verapol_repository_creator_rels() {
     # Step 1: Load variables with uniform 13-character names
-
     echo "[STEP 1] Loading variables..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
@@ -148,7 +147,6 @@ _verapol_repository_creator_tags() {
     # Step 4: Format and apply topics to repository via gh CLI
     echo "[STEP 4] Applying topics to ${full_repo_str}..."
     while IFS= read -r raw_item; do
-        # Normalize to GitHub topic format: lowercase, alphanumeric & hyphen only
         clean_item="$(printf '%s' "$raw_item" \
             | tr '[:upper:]' '[:lower:]' \
             | sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//; s/-+/-/g' \
@@ -298,14 +296,18 @@ _verapol_repository_creator_data() {
     echo "[STEP 3] Fetching HTML from ${pkg_page_urls}..."
     if command -v curl >/dev/null 2>&1; then
         raw_html_data="$(curl -fsSL "$pkg_page_urls" || true)"
-        page_data= $raw_html_data;
-        export page_data;
     fi
+
+    # Step 4: Save HTML safely into page_data without spaces around '='
+    echo "[STEP 4] Exporting page_data..."
+    page_data="$raw_html_data"
+    export page_data
+
+    return 0
 }
 
 
 _verapol_repository_creator_make() {
-
     # step 1: load target environment variables and repository paths
     echo "[STEP 1] Loading environment variables and repository paths..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
@@ -377,7 +379,6 @@ _verapol_repository_creator_make() {
 
 
 verapol_repository_creator_proc() {
-
     _verapol_repository_creator_make
     _verapol_repository_creator_data
     _verapol_repository_creator_desc
@@ -419,7 +420,6 @@ verapol_repository_creator_stat() {
 
 
 verapol_repository_creator_init() {
-
     local status
     status="$(verapol_repository_creator_stat)"
 
