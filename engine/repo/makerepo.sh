@@ -280,7 +280,6 @@ _verapol_repository_creator_subs() {
 
 
 _verapol_repository_creator_page() {
-    
     # Step 1: Load environment variables with uniform 13-character names
     echo "[STEP 1] Loading variables for GitHub Pages workflow source..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
