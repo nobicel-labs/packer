@@ -211,14 +211,7 @@ jobs:
     needs:
       - prepare-matrix
       - matrix-runners
-    if: >-
-      ${{
-        always() &&
-        needs.prepare-matrix.result == 'success' &&
-        needs.prepare-matrix.outputs.skip_build != 'true' &&
-        needs.matrix-runners.result == 'success' &&
-        fromJson(inputs.limit_testing || '10') >= fromJson(inputs.matrix_runers || '5')
-      }}
+    if: ${{ always() && needs.prepare-matrix.result == 'success' && needs.prepare-matrix.outputs.skip_build != 'true' && needs.matrix-runners.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       GITHUB_TOKEN: ${{ secrets.CORE_TOKEN || secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
