@@ -4,7 +4,7 @@
 
 set -euo pipefail
 
-_verapol_emit_matrix_out_data_() {
+_verapol_emit_matrix_out_data() {
     local out_key_name="$1"
     local out_val_data="${2:-}"
     out_val_data="${out_val_data//$'\r'/}"
@@ -13,7 +13,7 @@ _verapol_emit_matrix_out_data_() {
     fi
 }
 
-verapol_matrix_repo_slice_run1() {
+verapol_matrix_repo_slice_run() {
     local STATE_FOLDER="${STATE_FOLDER:-/tmp/verapol-repobulker}"
     local BASED_TARGET="${BASED_TARGET:-${STATE_FOLDER}/based.list}"
     local BUILDS_FROMS="${BUILDS_FROMS:-1}"
@@ -64,11 +64,11 @@ verapol_matrix_repo_slice_run1() {
     done
     json_list_v1+="]"
 
-    _verapol_emit_matrix_out_data_ "matrix_items" "$json_list_v1"
-    _verapol_emit_matrix_out_data_ "matrix_limit" "$max_runs_nv1"
+    _verapol_emit_matrix_out_data "matrix_items" "$json_list_v1"
+    _verapol_emit_matrix_out_data "matrix_limit" "$max_runs_nv1"
     printf '%s\n' "$json_list_v1"
 }
 
-verapol_matrix_repo_build_run1() {
-    verapol_matrix_repo_slice_run1 >/dev/null
+verapol_matrix_repo_build_run() {
+    verapol_matrix_repo_slice_run >/dev/null
 }
