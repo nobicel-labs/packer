@@ -141,14 +141,14 @@ jobs:
         run: |
           set -euo pipefail
           trap 'echo "::error::Failed at line ${BASH_LINENO[0]}: ${BASH_COMMAND}"' ERR
-          source engine/main/taskrun-repobulker.sh
+          source engine/bulk/taskrun-repobulker.sh
           verapol_source_repo_exec_run
 
       - name: Build Matrix Slice
         id: matrix_slice
         run: |
           set -euo pipefail
-          source engine/repo/repository-matrixer.sh
+          source engine/bulk/repository-matrixer.sh
           verapol_matrix_repository_init
 
   matrix-runners:
