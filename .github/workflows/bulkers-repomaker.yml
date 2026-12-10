@@ -150,7 +150,6 @@ jobs:
           set -euo pipefail
           source engine/bulk/matrixer.sh
           verapol_matrix_repository_init
-          
 
   matrix-runners:
     needs: prepare-matrix
@@ -206,7 +205,6 @@ jobs:
           fi
           echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELASE_FORCE})"
 
-
   dispatch-cooldown:
     needs:
       - prepare-matrix
@@ -230,8 +228,11 @@ jobs:
       BUILDS_FROMS: ${{ inputs.building_from || '1' }}
       RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
       REPO_COUNTS: ${{ needs.prepare-matrix.outputs.repo_count }}
+    outputs:
+      should_update_db: ${{ steps.dispatch_step.outputs.should_update_db }}
     steps:
       - name: Dispatch cooldown runner workflow
+        id: dispatch_step
         run: |
           set -euo pipefail
 
@@ -245,13 +246,17 @@ jobs:
 
           if [[ ! "$total_repos" =~ ^[0-9]+$ || "$next_counts" -gt "$total_repos" ]]; then
             echo "Done: no remaining packages (next offset: ${next_counts}, total: ${total_repos})."
+            echo "should_update_db=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if [[ "$max_limit" =~ ^[0-9]+$ && "$max_limit" -gt 0 && "$next_counts" -gt "$max_limit" ]]; then
             echo "Stopped: reached limit_testing (${max_limit}), next offset would be ${next_counts}."
+            echo "should_update_db=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          echo "should_update_db=false" >> "$GITHUB_OUTPUT"
 
           PAYLOAD_JSON=$(jq -nc \
             --arg distro_target "$TARGET_ORGAN" \
@@ -295,7 +300,6 @@ jobs:
             -f workflow_file="bulkers-repomaker.yml" \
             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"
 
-            
   dispatch-database:
     needs:
       - prepare-matrix
