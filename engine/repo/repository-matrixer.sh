@@ -179,6 +179,6 @@ verapol_matrix_repo_slice_proc() {
     printf '%s\n' "$json_list_v1"
 }
 
-verapol_matrix_repo_build_run1() {
+verapol_matrix_repository_init() {
     verapol_matrix_repo_slice_proc >/dev/null
 }

@@ -148,8 +148,8 @@ jobs:
         id: matrix_slice
         run: |
           set -euo pipefail
-          source engine/repo/repostory-matrixer.sh
-          verapol_matrix_repo_slice_run1
+          source engine/repo/repository-matrixer.sh
+          verapol_matrix_repository_init
 
   matrix-runners:
     needs: prepare-matrix
