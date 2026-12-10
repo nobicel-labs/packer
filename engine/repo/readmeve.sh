@@ -77,7 +77,7 @@ _verapol_repository_readme_desc() {
         return 1
     fi
 
-    if [[ -z "$pkg_html_s" ]]; then
+    if [[ -z "$raw_page_html" ]]; then
         echo "[WARN] page_data is empty. Skipping [PACKAGE_DESCRIPTOR] update."
         return 0
     fi
@@ -91,7 +91,7 @@ _verapol_repository_readme_desc() {
     fi
     echo "[INFO] raw_desc_s=${raw_desc_s}"
 
-     # Replace [PACKAGE_DESCRIPTOR] placeholder if present, otherwise prepend or update top heading
+    # Replace [PACKAGE_DESCRIPTOR] placeholder if present, otherwise prepend or update top heading
     echo "[STEP] Updating README title in ${readme_stages}..."
     local updated_tmp_s="${readme_stages}.tmp"
     if grep -q '\[PACKAGE_DESCRIPTOR\]' "$readme_stages"; then
