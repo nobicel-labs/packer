@@ -206,6 +206,51 @@ jobs:
           fi
           echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELASE_FORCE})"
 
+  dispatch-database:
+    needs:
+      - prepare-matrix
+      - matrix-runners
+    if: ${{ needs.prepare-matrix.outputs.skip_build == 'true' && needs.matrix-runners.result == 'success' }}
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      TARGET_ORGAN: ${{ inputs.distro_target || inputs.custom_target || github.repository_owner }}
+      AUTHOR_MAILS: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      AUTHOR_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
+      TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
+      TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Generate Package list
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_ORGAN: ${{ inputs.distro_target || inputs.custom_target || github.repository_owner }}
+          AUTHOR_MAILS: ${{ inputs.custom_email  || 'null@yuros.org' }}
+          AUTHOR_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+          TARGET_REPOS: ${{ inputs.custom_source }}
+          COMMIT_REPOS: ${{ inputs.commit_change }}
+          ARCHIE_MODEL: ${{ inputs.archie_models }}
+          TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
+          TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
+          TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed bash ca-certificates coreutils git grep pacman pacman-contrib tar tree
+
+          if [[ -f engine/help/telegram-notifier.sh ]]; then
+            source engine/help/telegram-notifier.sh
+          fi
+          source engine/pack/database.sh
+
+          mkdir -p /tmp/verapol-out
+          verapol_source_databases_builds
+
+
   dispatch-cooldown:
     needs:
       - prepare-matrix
