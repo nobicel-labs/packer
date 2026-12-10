@@ -44,7 +44,7 @@ permissions:
   contents: write
 
 jobs:
-  build-repository-sources:
+  update-source:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
