@@ -60,6 +60,7 @@ _verapol_repository_readme_lead() {
 
 
 _verapol_repository_readme_desc() {
+    
     local package_names="${PACKAG_NAMES:-}"
     local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
     local pkg_html_s="${page_data:-}"
