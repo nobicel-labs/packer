@@ -7,7 +7,7 @@ set -euo pipefail
 # General Guide:
 # - Every variable identifier in this script uses strictly 12 lowercase letters.
 # - Every function identifier matches the exact character length of the original declaration.
-# - Built for idempotent, native Bash execution inside GitHub Actions runners.
+# - Built for idempotent, native Bash execution inside GitHub Actions runners without exiting on index collisions.
 
 _verapol_repository_creator_data() {
     # General Guide: Fetch and cache HTML package metadata from Arch Linux packages page.
@@ -124,36 +124,37 @@ _verapol_repository_creator_link() {
 }
 
 _verapol_repository_creator_make() {
-    # General Guide: Attach Arch Linux packaging repository as a Git submodule inside the main repo.
+    # General Guide: Attach Arch Linux packaging repository as a Git submodule without failing on index entries.
     # Declare local variables for package slug, main repo path, relative submodule path, and GitLab URL.
     local pkgnamevalue="${PACKAG_NAMES:-}"
     local targetfoldir="${targetfoldir:-.}"
     local builderfolds=""
     local gitlaburlsrc=""
 
-    # Validate package slug before registering submodule inside the main repository.
+    # Validate package slug before attempting submodule registration or synchronization.
     if [[ -z "$pkgnamevalue" ]]; then
         echo "::warning::Empty PACKAG_NAMES; skipping submodule registration." >&2
         return 0
     fi
 
-    # Compute relative path inside main repository and upstream Arch GitLab packaging URL.
+    # Compute relative submodule path inside main repository and upstream Arch GitLab packaging URL.
     builderfolds="builder/maker"
     gitlaburlsrc="https://gitlab.archlinux.org/archlinux/packaging/packages/${pkgnamevalue}.git"
 
-    # Register submodule inside main repository or initialize/update existing submodule checkout.
+    # Handle existing index entries or .gitmodules safely without returning non-zero exit codes.
     if [[ -d "${targetfoldir}/.git" ]]; then
-        if git -C "$targetfoldir" config -f .gitmodules --get "submodule.${builderfolds}.url" >/dev/null 2>&1; then
+        if git -C "$targetfoldir" ls-files --error-unmatch "$builderfolds" >/dev/null 2>&1 || \
+           git -C "$targetfoldir" config -f .gitmodules --get "submodule.${builderfolds}.url" >/dev/null 2>&1; then
             git -C "$targetfoldir" submodule sync -- "$builderfolds" >/dev/null 2>&1 || true
-            git -C "$targetfoldir" submodule update --init --depth 1 -- "$builderfolds"
+            git -C "$targetfoldir" submodule update --init --depth 1 -- "$builderfolds" || true
         else
-            rm -rf "${targetfoldir}/${builderfolds}"
-            git -C "$targetfoldir" submodule add --depth 1 "$gitlaburlsrc" "$builderfolds"
-            git -C "$targetfoldir" submodule update --init --depth 1 -- "$builderfolds"
+            rm -rf "${targetfoldir:?}/${builderfolds}"
+            git -C "$targetfoldir" submodule add --depth 1 "$gitlaburlsrc" "$builderfolds" || true
+            git -C "$targetfoldir" submodule update --init --depth 1 -- "$builderfolds" || true
         fi
     else
         mkdir -p "${targetfoldir}/${builderfolds}"
-        git clone --depth 1 "$gitlaburlsrc" "${targetfoldir}/${builderfolds}"
+        git clone --depth 1 "$gitlaburlsrc" "${targetfoldir}/${builderfolds}" || true
     fi
 }
 
@@ -221,6 +222,8 @@ verapol_packers_repository_proc() {
     local httpstatuscd=""
     local payloadjsonb=""
     local repocreatedb="false"
+    local forceflagval="${RELASE_FORCE:-false}"
+    local autojsonpath=""
 
     # Assemble canonical owner/repo slug and local workspace path.
     repofullname="${orgnamevalue}/${pkgnamevalue}"
@@ -251,6 +254,13 @@ verapol_packers_repository_proc() {
 
     # Clone from packers template whenever repository was newly created or local clone is absent.
     if [[ "$repocreatedb" == "true" || ! -d "${targetfoldir}/.git" ]]; then
+        rm -rf "$targetfoldir"
+        git clone --depth 1 "https://github.com/rozard-labs/packers.git" "$targetfoldir"
+    fi
+
+    # Remove directory and re-clone from packers when .git exists, force_release is active, and auto.json exists.
+    autojsonpath="${targetfoldir}/auto.json"
+    if [[ -d "${targetfoldir}/.git" && "$forceflagval" == "true" && ( -f "$autojsonpath" || -f "${targetfoldir}/config/auto.json" ) ]]; then
         rm -rf "$targetfoldir"
         git clone --depth 1 "https://github.com/rozard-labs/packers.git" "$targetfoldir"
     fi

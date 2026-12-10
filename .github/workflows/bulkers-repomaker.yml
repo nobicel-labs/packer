@@ -49,7 +49,7 @@ on:
         default: "5"
         type: string
       force_release:
-        description: "Release Rebuild"
+        description: "Force Rebuild"
         required: false
         default: false
         type: boolean
