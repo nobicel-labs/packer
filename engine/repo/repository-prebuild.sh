@@ -68,9 +68,6 @@ verapol_source_repository_pools() {
 
     return 0
 }
-```[cite: 6, 7]
-
-Pastikan juga pemanggilan `verapol_source_repository_pools "$target_paths" "$packs_lister"` di `verapol_source_repository_lists` tidak lagi menyertakan argumen ketiga[cite: 6, 7]. Ada bagian lain di `repository-prebuild.sh` yang ingin dirapikan?
 
 
 verapol_source_repository_lists() {
