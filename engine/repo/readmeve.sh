@@ -417,7 +417,6 @@ _verapol_repository_readme_deps() {
     local raw_page_html="${page_data:-}"
     local deps_py_paths="${PARSER_SCRIPT:-engine/help}/homes-dependler.py"
 
-
     # Validate required staging file and package identifier
     echo "[STEP] Validating staging README file and PACKAG_NAMES..."
     if [[ -z "${readme_stages:-}" || ! -f "${readme_stages:-}" ]]; then
