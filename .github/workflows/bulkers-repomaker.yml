@@ -151,8 +151,8 @@ jobs:
           source engine/bulk/matrixer.sh
           verapol_matrix_repository_init
 
-  matrix-pipe:
-    needs: prepare-matrix
+  pipejob:
+    needs: prepare
     if: ${{ needs.prepare-matrix.outputs.skip_build != 'true' && needs.prepare-matrix.outputs.repo_lists != '[]' }}
     runs-on: ubuntu-latest
     env:
@@ -205,10 +205,10 @@ jobs:
           fi
           echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELASE_FORCE})"
 
-  cooldown-runer:
+  cooldown:
     needs:
-      - prepare-matrix
-      - matrix-runners
+      - prepare
+      - pipejob
     if: ${{ always() && needs.prepare-matrix.result == 'success' && needs.prepare-matrix.outputs.skip_build != 'true' && needs.matrix-runners.result == 'success' }}
     runs-on: ubuntu-latest
     env:
@@ -302,9 +302,9 @@ jobs:
 
   dispatch-database:
     needs:
-      - prepare-matrix
-      - matrix-runners
-      - dispatch-cooldown
+      - prepare
+      - pipejob
+      - cooldown
     if: >-
       ${{
         always() &&
