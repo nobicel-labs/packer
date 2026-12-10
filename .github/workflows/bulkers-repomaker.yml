@@ -217,7 +217,7 @@ jobs:
         needs.prepare-matrix.result == 'success' &&
         needs.prepare-matrix.outputs.skip_build != 'true' &&
         needs.matrix-runners.result == 'success' &&
-        fromJson(inputs.limit_testing || '10') > fromJson(inputs.matrix_runers || '5')
+        fromJson(inputs.limit_testing || '10') >= fromJson(inputs.matrix_runers || '5')
       }}
     runs-on: ubuntu-latest
     env:
