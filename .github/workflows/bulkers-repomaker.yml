@@ -129,9 +129,9 @@ jobs:
       pack_build: ${{ steps.prebuild_pool.outputs.pack_build }}
       repo_count: ${{ steps.prebuild_pool.outputs.repo_count }}
       skip_build: ${{ steps.prebuild_pool.outputs.skip_build }}
-      repo_lists: ${{ steps.matrix_slice.outputs.repo_lists }}
-      pack_lists: ${{ steps.matrix_slice.outputs.pack_lists }}
-      runs_limit: ${{ steps.matrix_slice.outputs.runs_limit }}
+      repo_lists: ${{ steps.matrix_slicer.outputs.repo_lists }}
+      pack_lists: ${{ steps.matrix_slicer.outputs.pack_lists }}
+      runs_limit: ${{ steps.matrix_slicer.outputs.runs_limit }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -145,7 +145,7 @@ jobs:
           verapol_source_repository_init
 
       - name: Build Matrix Slice
-        id: matrix_slice
+        id: matrix_slicer
         run: |
           set -euo pipefail
           source engine/bulk/matrixer.sh
