@@ -5,13 +5,13 @@
 set -euo pipefail
 
 # General Guide:
-# - Every variable identifier in this script is strictly 12 lowercase letters.
+# - Every variable identifier in this script uses strictly 12 lowercase letters.
 # - Every function identifier matches the exact character length of the original declaration.
 # - Built for idempotent, native Bash execution inside GitHub Actions runners.
 
 _verapol_repository_creator_data() {
     # General Guide: Fetch and cache HTML package metadata from Arch Linux packages page.
-    # Initialize local variables for package slug, architecture, target URL, and HTML buffer.
+    # Declare local variables for package slug, architecture, target URL, and HTML buffer.
     local pkgnamevalue="${PACKAG_NAMES:-}"
     local archmodelval="${ARCHIE_MODEL:-x86_64}"
     local pkgurltarget="https://archlinux.org/packages/extra/${archmodelval}/${pkgnamevalue}/"
@@ -42,7 +42,7 @@ _verapol_repository_creator_desc() {
     local metadesctext=""
     local payloadjsonb=""
 
-    # Parse meta description attribute from cached HTML response.
+    # Parse meta description content from cached HTML response.
     if [[ -n "${pkghtmlcache:-}" ]]; then
         metadesctext="$(printf '%s\n' "$pkghtmlcache" \
             | sed -n 's/.*<meta name="description" content="\([^"]*\)".*/\1/p' \
@@ -66,7 +66,6 @@ _verapol_repository_creator_desc() {
 }
 
 _verapol_repository_creator_tags() {
-    
     # General Guide: Extract Provides entries from pkginfo table and sync them as GitHub repository topics.
     # Declare local variables for repository identifier, token, normalized tags, and JSON payload.
     local repofullname="${repofullname:-}"
@@ -125,21 +124,36 @@ _verapol_repository_creator_link() {
 }
 
 _verapol_repository_creator_make() {
-    # General Guide: Clone official Arch Linux packaging GitLab repository into builder/maker directory.
-    # Declare local variables for package slug, target workspace, builder path, and GitLab URL.
+    # General Guide: Attach Arch Linux packaging repository as a Git submodule inside the main repo.
+    # Declare local variables for package slug, main repo path, relative submodule path, and GitLab URL.
     local pkgnamevalue="${PACKAG_NAMES:-}"
     local targetfoldir="${targetfoldir:-.}"
     local builderfolds=""
     local gitlaburlsrc=""
 
-    # Compute builder/maker destination directory and upstream Arch GitLab remote URL.
-    builderfolds="${targetfoldir}/builder/maker"
+    # Validate package slug before registering submodule inside the main repository.
+    if [[ -z "$pkgnamevalue" ]]; then
+        echo "::warning::Empty PACKAG_NAMES; skipping submodule registration." >&2
+        return 0
+    fi
+
+    # Compute relative path inside main repository and upstream Arch GitLab packaging URL.
+    builderfolds="builder/maker"
     gitlaburlsrc="https://gitlab.archlinux.org/archlinux/packaging/packages/${pkgnamevalue}.git"
 
-    # Create destination directory and perform a shallow clone if not yet initialized.
-    mkdir -p "$(dirname "$builderfolds")"
-    if [[ ! -d "${builderfolds}/.git" ]]; then
-        git clone --depth 1 "$gitlaburlsrc" "$builderfolds" >/dev/null 2>&1 || true
+    # Register submodule inside main repository or initialize/update existing submodule checkout.
+    if [[ -d "${targetfoldir}/.git" ]]; then
+        if git -C "$targetfoldir" config -f .gitmodules --get "submodule.${builderfolds}.url" >/dev/null 2>&1; then
+            git -C "$targetfoldir" submodule sync -- "$builderfolds" >/dev/null 2>&1 || true
+            git -C "$targetfoldir" submodule update --init --depth 1 -- "$builderfolds"
+        else
+            rm -rf "${targetfoldir}/${builderfolds}"
+            git -C "$targetfoldir" submodule add --depth 1 "$gitlaburlsrc" "$builderfolds"
+            git -C "$targetfoldir" submodule update --init --depth 1 -- "$builderfolds"
+        fi
+    else
+        mkdir -p "${targetfoldir}/${builderfolds}"
+        git clone --depth 1 "$gitlaburlsrc" "${targetfoldir}/${builderfolds}"
     fi
 }
 
@@ -197,8 +211,8 @@ verapol_packers_repository_chek() {
 }
 
 verapol_packers_repository_proc() {
-    # General Guide: Provision target repository, clone base template, and populate package metadata.
-    # Declare local variables for organization, package slug, repo slug, path, token, and HTTP status.
+    # General Guide: Provision target repository, clone base packers template, and populate metadata.
+    # Declare local variables for organization, package slug, repo slug, path, token, and status flags.
     local orgnamevalue="${TARGET_ORGAN:-}"
     local pkgnamevalue="${PACKAG_NAMES:-}"
     local repofullname=""
@@ -206,6 +220,7 @@ verapol_packers_repository_proc() {
     local tokensecretv="${GITHUB_TOKEN:-}"
     local httpstatuscd=""
     local payloadjsonb=""
+    local repocreatedb="false"
 
     # Assemble canonical owner/repo slug and local workspace path.
     repofullname="${orgnamevalue}/${pkgnamevalue}"
@@ -230,16 +245,17 @@ verapol_packers_repository_proc() {
                 -H "Accept: application/vnd.github+json" \
                 "https://api.github.com/user/repos" \
                 -d "$payloadjsonb" >/dev/null 2>&1 || true
+            repocreatedb="true"
         fi
     fi
 
-    # Clone base packers repository into local target directory if not present.
-    if [[ ! -d "${targetfoldir}/.git" ]]; then
-        mkdir -p "$targetfoldir"
-        git clone --depth 1 "https://github.com/rozard-labs/packers.git" "$targetfoldir" >/dev/null 2>&1 || true
+    # Clone from packers template whenever repository was newly created or local clone is absent.
+    if [[ "$repocreatedb" == "true" || ! -d "${targetfoldir}/.git" ]]; then
+        rm -rf "$targetfoldir"
+        git clone --depth 1 "https://github.com/rozard-labs/packers.git" "$targetfoldir"
     fi
 
-    # Run data scraping, upstream packaging clone, and GitHub metadata synchronization.
+    # Run data scraping, submodule attachment, and GitHub metadata synchronization.
     _verapol_repository_creator_data
     _verapol_repository_creator_make
     _verapol_repository_creator_desc
