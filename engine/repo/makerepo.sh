@@ -88,22 +88,31 @@ verapol_repository_creator_make() {
         fi
     fi
 
-    # Step 4: Clone template repository into target working directory
+    # Step 4: Clone template repository and prepare a clean single initial commit on main
     echo "[STEP 4] Cloning template from ${template_repo} to ${repo_dir_path}..."
     mkdir -p "$(dirname "$repo_dir_path")"
     git clone --depth=1 "$template_repo" "$repo_dir_path"
 
-    # Step 5: Create remote repository on target organization and push initial content
-    echo "[STEP 5] Ensuring remote repository ${full_repo} exists and pushing initial commit..."
+    echo "[STEP 4.1] Re-initializing clean initial commit on branch main..."
+    rm -rf "${repo_dir_path}/.git"
+    git -C "$repo_dir_path" init -b main
+    git -C "$repo_dir_path" config user.name "$author_name"
+    git -C "$repo_dir_path" config user.email "$author_email"
+    git -C "$repo_dir_path" add -A
+    git -C "$repo_dir_path" commit -m "chore(${pkg_name_vals}): initialize packer repository"
+    git -C "$repo_dir_path" fsck --no-dangling
+
+    # Step 5: Create remote repository on target organization and push branch main
+    echo "[STEP 5] Ensuring remote repository ${full_repo} exists and pushing main..."
     if [[ -n "$gh_token" ]] && command -v gh >/dev/null 2>&1; then
         if ! gh repo view "$full_repo" >/dev/null 2>&1; then
             echo "[INFO] Creating repository ${full_repo}..."
             gh repo create "$full_repo" --public
         fi
-        git -C "$repo_dir_path" remote set-url origin "https://x-access-token:${gh_token}@github.com/${full_repo}.git"
-        git -C "$repo_dir_path" config user.name "$author_name"
-        git -C "$repo_dir_path" config user.email "$author_email"
-        git -C "$repo_dir_path" push -u origin HEAD
+
+        echo "[STEP 5.1] Configuring remote origin and pushing to ${full_repo}..."
+        git -C "$repo_dir_path" remote add origin "https://x-access-token:${gh_token}@github.com/${full_repo}.git"
+        git -C "$repo_dir_path" push -u origin main
     else
         echo "[WARN] GITHUB_TOKEN or gh CLI not available. Skipping remote creation and push."
     fi
