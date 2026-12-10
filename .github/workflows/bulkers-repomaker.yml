@@ -229,7 +229,7 @@ jobs:
       RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
       REPO_COUNTS: ${{ needs.prepare-matrix.outputs.repo_count }}
     outputs:
-      should_update_db: ${{ steps.dispatch_step.outputs.should_update_db }}
+      sync_repodb: ${{ steps.dispatch_step.outputs.sync_repodb }}
     steps:
       - name: Dispatch cooldown runner workflow
         id: dispatch_step
@@ -246,17 +246,17 @@ jobs:
 
           if [[ ! "$total_repos" =~ ^[0-9]+$ || "$next_counts" -gt "$total_repos" ]]; then
             echo "Done: no remaining packages (next offset: ${next_counts}, total: ${total_repos})."
-            echo "should_update_db=true" >> "$GITHUB_OUTPUT"
+            echo "sync_repodb=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if [[ "$max_limit" =~ ^[0-9]+$ && "$max_limit" -gt 0 && "$next_counts" -gt "$max_limit" ]]; then
             echo "Stopped: reached limit_testing (${max_limit}), next offset would be ${next_counts}."
-            echo "should_update_db=true" >> "$GITHUB_OUTPUT"
+            echo "sync_repodb=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          echo "should_update_db=false" >> "$GITHUB_OUTPUT"
+          echo "sync_repodb=false" >> "$GITHUB_OUTPUT"
 
           PAYLOAD_JSON=$(jq -nc \
             --arg distro_target "$TARGET_ORGAN" \
@@ -311,7 +311,7 @@ jobs:
         needs.prepare-matrix.result == 'success' &&
         (
           needs.prepare-matrix.outputs.skip_build == 'true' ||
-          needs.dispatch-cooldown.outputs.should_update_db == 'true'
+          needs.dispatch-cooldown.outputs.sync_repodb == 'true'
         )
       }}
     runs-on: ubuntu-latest
