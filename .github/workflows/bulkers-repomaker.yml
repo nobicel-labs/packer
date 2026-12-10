@@ -184,13 +184,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: 1. Cloning repository
+      - name: 1. Cloning Packbox
         id: step_clone
         run: |
           set -euo pipefail
           echo "Target repo: ${PACKAG_NAMES} in ${TARGET_ORGAN}"
 
-      - name: 2. Create readme
+      - name: 2. Creating Readme
         id: step_readme
         run: |
           set -euo pipefail
