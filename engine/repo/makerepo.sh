@@ -215,6 +215,7 @@ _verapol_repository_creator_seed() {
 }
 
 _verapol_repository_creator_boot() {
+    
     # General Guide: Create remote GitHub repository on HTTP 404 and seed local directory.
     local httpstatuscd=""
     local payloadjsonb=""
@@ -278,6 +279,7 @@ verapol_packers_repository_chek() {
 }
 
 verapol_packers_repository_proc() {
+
     # General Guide: Clone target repository first, fallback to boot/seed when clone source is not found, and populate metadata.
     # Declare local variables for organization, package slug, repo slug, path, token, status flags, and clone URL.
     local orgnamevalue="${TARGET_ORGAN:-}"
@@ -297,6 +299,7 @@ verapol_packers_repository_proc() {
 
     # Attempt to clone existing target repository first when local clone is absent.
     if [[ ! -d "${targetfoldir}/.git" ]]; then
+
         repoauthurls="https://github.com/${repofullname}.git"
         [[ -n "$tokensecretv" ]] && repoauthurls="https://x-access-token:${tokensecretv}@github.com/${repofullname}.git"
 
