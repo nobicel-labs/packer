@@ -343,7 +343,7 @@ _verapol_repository_creator_page() {
 
 
 _verapol_repository_creator_team() {
-    echo "add team"
+    echo "add teams"
 }
 
 _verapol_repository_creator_data() {
