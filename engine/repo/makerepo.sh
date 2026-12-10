@@ -541,7 +541,7 @@ verapol_repository_creator_stat() {
         return 0
     fi
 
-    if [[ ! -f "$auto_file_cfg" && "$force_release" == "true" ]]; then
+    if [[ ! -f "$auto_file_cfg" || "$force_release" == "true" ]]; then
         checkstatuse="true"
         export auto_file_cfg
     else
