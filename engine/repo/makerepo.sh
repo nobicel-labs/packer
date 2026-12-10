@@ -260,12 +260,11 @@ _verapol_repository_creator_subs() {
         return 0
     fi
 
-    # Step 4: Prepare target path and register git submodule at builder/maker
-    echo "[STEP 4] Registering submodule ${sub_repo_urls} at ${sub_target_dr}..."
+    # Step 4: Remove existing index entry/directory and register git submodule at builder/maker
+    echo "[STEP 4] Cleaning existing index/path and registering submodule at ${sub_target_dr}..."
+    git -C "$repo_dir_path" rm -r -f --cached --ignore-unmatch "$sub_target_dr" >/dev/null 2>&1 || true
+    rm -rf "$full_sub_path"
     mkdir -p "$(dirname "$full_sub_path")"
-    if [[ -e "$full_sub_path" && ! -d "${full_sub_path}/.git" ]]; then
-        rm -rf "$full_sub_path"
-    fi
 
     git -C "$repo_dir_path" submodule add --force "$sub_repo_urls" "$sub_target_dr"
     echo "[INFO] Submodule added to ${full_sub_path}."
