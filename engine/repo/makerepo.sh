@@ -53,7 +53,7 @@ _verapol_repository_creator_data() {
 }
 
 
-verapol_packers_repository_make() {
+verapol_repository_creator_make() {
 
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
@@ -84,14 +84,14 @@ verapol_packers_repository_make() {
 }
 
 
-verapol_packers_repository_proc() {
+verapol_repository_creator_proc() {
 
     
     
     verapol_repository_creator_make
 }
 
-verapol_packers_repository_stat() {
+verapol_repository_creator_stat() {
     local checkstatuse=""
     local pkg_name_val="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
@@ -122,12 +122,12 @@ verapol_packers_repository_stat() {
 }
 
 
-verapol_packers_repository_init() {
+verapol_repository_creator_init() {
 
     local status
-    status="$(verapol_packers_repository_stat)"
+    status="$(verapol_repository_creator_stat)"
 
     if [[ "$status" == "true" ]]; then
-        verapol_packers_repository_proc
+        verapol_repository_creator_proc
     fi
 }
