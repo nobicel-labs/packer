@@ -205,7 +205,7 @@ jobs:
           fi
           echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELASE_FORCE})"
 
-  cooldown:
+  sleeper:
     needs:
       - prepare
       - pipejob
@@ -304,7 +304,7 @@ jobs:
     needs:
       - prepare
       - pipejob
-      - cooldown
+      - sleeper
     if: >-
       ${{
         always() &&
