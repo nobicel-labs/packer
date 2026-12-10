@@ -286,7 +286,7 @@ jobs:
               custom_postur: $custom_postur
             }')
 
-          gh workflow run taskrun-repocooler.yml \
+          gh workflow run bulkers-repocooler.yml \
             --repo "${GITHUB_REPOSITORY}" \
             -f ref="${GITHUB_REF_NAME}" \
             -f inputs_json="$PAYLOAD_JSON" \
