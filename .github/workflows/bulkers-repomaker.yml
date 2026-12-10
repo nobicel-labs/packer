@@ -46,7 +46,7 @@ on:
       matrix_runers:
         description: "Matrix Runner"
         required: false
-        default: "5"
+        default: "1"
         type: string
       force_release:
         description: "Force Rebuild"
@@ -56,7 +56,7 @@ on:
       limit_testing:
         description: "Testing Limit"
         required: false
-        default: "0"
+        default: "1"
         type: string
       readme_source:
         description: "Repo Path"
@@ -189,7 +189,7 @@ jobs:
           set -euo pipefail
           echo "Target repo: ${PACKAG_NAMES} in ${TARGET_ORGAN}"
           source engine/repo/makerepo.sh
-          verapol_packers_repository_proc
+          verapol_repository_creator_init
           
       - name: 2. Creating Readme
         id: step_readme
