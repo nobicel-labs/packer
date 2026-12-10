@@ -44,95 +44,34 @@ permissions:
   contents: write
 
 jobs:
-  validate-upstream:
-    runs-on: ubuntu-latest
-    outputs:
-      distro_dirs: ${{ steps.upstreams.outputs.distro_dirs }}
-      distro_pack: ${{ steps.upstreams.outputs.distro_pack }}
-      filter_pack: ${{ steps.upstreams.outputs.filter_pack }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Defining Upstreams
-        id: upstreams
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-          OWNERS_REPOS: ${{ github.repository_owner }}
-          CUSTOM_ORGAN: ${{ inputs.custom_target }}
-          DISTRO_ORGAN: ${{ inputs.distro_target }}
-          CUSTOM_REPOS: ${{ inputs.custom_source }}
-          TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
-          TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
-          TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
-        run: |
-
-          # source data
-          tree -a engine
-
-          # load source 
-          echo "[Runner Step 1] - Load Source"
-          source engine/help/telegram-notifier.sh
-          source engine/main/taskrun-makeindex.sh
-
-          # prepare source 
-          echo "[Runner Step 2] - Preparing Source"
-          chmod +x engine/main/taskrun-makeindex.sh
-
-          # execute source 
-          echo "[Runner Step 3] - Preparing Source"
-          verapol_source_repository_check
-
-  populate-packages:
-    needs: validate-upstream
+  build-repository-sources:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
-    
-      - name: Generate Package list
+
+      - name: Run Repository Source Pipeline
         shell: bash
         env:
-          GITHUB_KEYS: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-          DISTRO_DIRS: ${{ needs.validate-upstream.outputs.distro_dirs }}
-          DISTRO_PACK: ${{ needs.validate-upstream.outputs.distro_pack }}
-          FILTER_PACK: ${{ needs.validate-upstream.outputs.filter_pack }}
-          AUTHOR_MAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
-          AUTHOR_NAME: ${{ inputs.custom_users || 'almuhdilkarim' }}
-          COMMIT_NOWS: ${{ inputs.commit_changes }}
-          CUSTOM_REPO: ${{ inputs.custom_source }}
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_ORGAN: ${{ inputs.distro_target || inputs.custom_target || github.repository_owner }}
+          AUTHOR_MAILS: ${{ inputs.custom_email || 'null@yuros.org' }}
+          AUTHOR_NAMES: ${{ inputs.custom_users || 'almuhdilkarim' }}
+          COMMIT_REPOS: ${{ inputs.commit_changes }}
+          TARGET_REPOS: ${{ inputs.custom_source }}
+          TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
+          TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
+          TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
         run: |
-          pacman -Syu --noconfirm --needed bash ca-certificates coreutils git grep pacman tree
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed bash ca-certificates coreutils curl git grep pacman
 
-          # source data
-          tree -a engine
-
-          # load source 
-          echo "[Runner Step 1] - Load Source"
-          source engine/help/telegram-notifier.sh
-          source engine/main/taskrun-makeindex.sh
-
-          # prepare source 
-          echo "[Runner Step 2] - Preparing Source"
           chmod +x engine/main/taskrun-makeindex.sh
-          mkdir -p /tmp/verapol-out
 
-          # populate cores package list
-          echo "[Runner Step 3] - Preparing Source"
-          verapol_source_repository_cores "/tmp/verapol-out/corest.txt"
+          if [[ -f engine/help/telegram-notifier.sh ]]; then
+            source engine/help/telegram-notifier.sh
+          fi
 
-          # populate extra package list
-          echo "[Runner Step 4] - Preparing Source"
-          verapol_source_repository_auxil "/tmp/verapol-out/auxile.txt"
-
-          # push package list to source
-          echo "[Runner Step 5] - Push to Target Repository"
-          verapol_commit_repository_data "/tmp/verapol-out/corest.txt" "/tmp/verapol-out/auxile.txt"
-
-          # push refine to source
-          echo "[Runner Step 6] - Push Merged Filter Package"
-          verapol_commit_repository_refi "/tmp/verapol-out/refine.txt"
-
-
+          source engine/main/taskrun-makeindex.sh
+          verapol_source_repository_checks
