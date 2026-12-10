@@ -147,13 +147,13 @@ verapol_source_repository_refine() {
     printf '%s\n' "$raw_based" \
         | tr -d '\r' \
         | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-        | grep -v '^$' \
+        | (grep -v '^$' || true) \
         | LC_ALL=C sort -u > "$tmp_based"
 
     printf '%s\n' "$raw_block" \
         | tr -d '\r' \
         | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-        | grep -v '^$' \
+        | (grep -v '^$' || true) \
         | LC_ALL=C sort -u > "$tmp_block"
 
     mkdir -p "$(dirname "$out_filea")"
@@ -225,7 +225,7 @@ verapol_source_repository_pooler() {
     printf '%s\n' "$raw_based" \
         | tr -d '\r' \
         | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-        | grep -v '^$' \
+        | (grep -v '^$' || true) \
         | LC_ALL=C sort -u > "$tmp_based"
 
     : > "$tmp_corst"
@@ -299,7 +299,7 @@ verapol_source_repository_commit() {
         printf '%s\n' "$raw_baseda" \
             | tr -d '\r' \
             | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-            | grep -v '^$' \
+            | (grep -v '^$' || true) \
             | LC_ALL=C sort -u > "$bas_filea"
     fi
 
