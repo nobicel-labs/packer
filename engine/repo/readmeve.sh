@@ -6,7 +6,7 @@
 _verapol_repository_readme_lead() {
     local package_names="${PACKAG_NAMES:-}"
     local archie_models="${ARCHIE_MODEL:-x86_64}"
-    local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
+    local parser_script="${PARSER_SCRIPT-engine/help}/parsing-pkginfos.py"
     local readme_stages="${readme_stages:-}"
 
     # Validate required staging file and package identifier before editing
@@ -62,7 +62,7 @@ _verapol_repository_readme_lead() {
 _verapol_repository_readme_desc() {
 
     local package_names="${PACKAG_NAMES:-}"
-    local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
+    local parser_script="${PARSER_SCRIPT:-engine/help}/parsing-pkginfos.py"
     local raw_page_html="${page_data:-}"
 
     # Validate required staging file, package identifier, and HTML source
@@ -271,7 +271,7 @@ _verapol_repository_readme_feat() {
 _verapol_repository_readme_pack() {
     local package_names="${PACKAG_NAMES:-}"
     local archie_models="${ARCHIE_MODEL:-x86_64}"
-    local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
+    local parser_script="${PARSER_SCRIPT:-engine/help}/parsing-pkginfos.py"
 
     # Validate required staging file and package identifier before parsing metadata
     echo "[STEP] Validating staging README file and PACKAG_NAMES..."
