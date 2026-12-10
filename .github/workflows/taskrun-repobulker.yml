@@ -129,9 +129,9 @@ jobs:
       pack_build: ${{ steps.prebuild_pool.outputs.pack_build }}
       repo_count: ${{ steps.prebuild_pool.outputs.repo_count }}
       skip_build: ${{ steps.prebuild_pool.outputs.skip_build }}
-      matrix_items: ${{ steps.matrix_slice.outputs.matrix_items }}
-      compile_items: ${{ steps.matrix_slice.outputs.compile_items }}
-      matrix_limit: ${{ steps.matrix_slice.outputs.matrix_limit }}
+      repo_lists: ${{ steps.matrix_slice.outputs.repo_lists }}
+      pack_lists: ${{ steps.matrix_slice.outputs.pack_lists }}
+      runs_limit: ${{ steps.matrix_slice.outputs.runs_limit }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -153,7 +153,7 @@ jobs:
 
   matrix-runners:
     needs: prepare-matrix
-    if: ${{ needs.prepare-matrix.outputs.skip_build != 'true' && needs.prepare-matrix.outputs.matrix_items != '[]' }}
+    if: ${{ needs.prepare-matrix.outputs.skip_build != 'true' && needs.prepare-matrix.outputs.repo_lists != '[]' }}
     runs-on: ubuntu-latest
     env:
       GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
@@ -170,15 +170,15 @@ jobs:
       BUILDS_FROMS: ${{ inputs.building_from || '1' }}
       RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
       PACKAG_NAMES: ${{ matrix.package }}
-      COMPILE_LIST: ${{ needs.prepare-matrix.outputs.compile_items }}
+      COMPILE_LIST: ${{ needs.prepare-matrix.outputs.pack_lists }}
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
       TELE_BOTPOOL: ${{ secrets.TEAM_TOPIC }}
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJson(needs.prepare-matrix.outputs.matrix_limit) }}
+      max-parallel: ${{ fromJson(needs.prepare-matrix.outputs.runs_limit) }}
       matrix:
-        package: ${{ fromJson(needs.prepare-matrix.outputs.matrix_items) }}
+        package: ${{ fromJson(needs.prepare-matrix.outputs.repo_lists) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -251,7 +251,23 @@ jobs:
             exit 0
           fi
 
-          PAYLOAD_JSON=$(jq -nc             --arg distro_target "$TARGET_ORGAN"             --arg release_model "$RELEAS_MODEL"             --arg archie_models "$ARCHIE_MODEL"             --arg package_group "$PACKAG_GROUP"             --arg building_from "$next_counts"             --arg matrix_runers "$step_size"             --arg force_release "$RELASE_FORCE"             --arg limit_testing "${LIMITS_TESTS:-0}"             --arg readme_source "$README_PATHS"             --arg cooler_timer  "$COOLER_TIMER"             --arg custom_users  "$CUSTOM_USERS"             --arg custom_email "$CUSTOM_EMAIL"             --arg custom_target "$TARGET_ORGAN"             --arg custom_source "$CUSTOM_REPOS"             --arg custom_postur "$POSTUR_REPOS"             '{
+          PAYLOAD_JSON=$(jq -nc \
+            --arg distro_target "$TARGET_ORGAN" \
+            --arg release_model "$RELEAS_MODEL" \
+            --arg archie_models "$ARCHIE_MODEL" \
+            --arg package_group "$PACKAG_GROUP" \
+            --arg building_from "$next_counts" \
+            --arg matrix_runers "$step_size" \
+            --arg force_release "$RELASE_FORCE" \
+            --arg limit_testing "${LIMITS_TESTS:-0}" \
+            --arg readme_source "$README_PATHS" \
+            --arg cooler_timer  "$COOLER_TIMER" \
+            --arg custom_users  "$CUSTOM_USERS" \
+            --arg custom_email "$CUSTOM_EMAIL" \
+            --arg custom_target "$TARGET_ORGAN" \
+            --arg custom_source "$CUSTOM_REPOS" \
+            --arg custom_postur "$POSTUR_REPOS" \
+            '{
               distro_target: $distro_target,
               release_model: $release_model,
               archie_models: $archie_models,
@@ -269,4 +285,10 @@ jobs:
               custom_postur: $custom_postur
             }')
 
-          gh workflow run taskrun-repocooler.yml             --repo "${GITHUB_REPOSITORY}"             -f ref="${GITHUB_REF_NAME}"             -f inputs_json="$PAYLOAD_JSON"             -f wait_minutes="${COOLER_TIMER}"             -f workflow_file="taskrun-repobulker.yml"             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"
+          gh workflow run taskrun-repocooler.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            -f ref="${GITHUB_REF_NAME}" \
+            -f inputs_json="$PAYLOAD_JSON" \
+            -f wait_minutes="${COOLER_TIMER}" \
+            -f workflow_file="taskrun-repobulker.yml" \
+            -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"

@@ -4,17 +4,18 @@
 
 set -euo pipefail
 
-_verapol_emit_matrix_out_data_() {
+_verapol_registers_github_vars() {
     local out_key_name="$1"
     local out_val_data="${2:-}"
     out_val_data="${out_val_data//$'
 '/}"
+
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         printf '%s=%s\n' "$out_key_name" "$out_val_data" >> "$GITHUB_OUTPUT"
     fi
 }
 
-_verapol_sanitize_repo_name_r1() {
+_verapol_clean_repository_name() {
     local raw_name_txt="${1:-}"
     local str_len_num1="${#raw_name_txt}"
     local char_pos_idx=0
@@ -48,7 +49,7 @@ _verapol_sanitize_repo_name_r1() {
     printf '%s' "$emit_tok_str"
 }
 
-verapol_matrix_repo_slice_run1() {
+verapol_matrix_repo_slice_proc() {
     local STATE_FOLDER="${STATE_FOLDER:-/tmp/verapol-repobulker}"
     local POOLS_TARGET="${POOLS_TARGET:-${STATE_FOLDER}/pooler.list}"
     local BASED_TARGET="${BASED_TARGET:-${STATE_FOLDER}/based.list}"
@@ -100,7 +101,7 @@ verapol_matrix_repo_slice_run1() {
             fi
             part_item_nm="${cur_line_txt#"${cur_line_txt%%[![:space:]]*}"}"
             part_item_nm="${part_item_nm%"${part_item_nm##*[![:space:]]}"}"
-            part_item_nm="$(_verapol_sanitize_repo_name_r1 "$part_item_nm")"
+            part_item_nm="$(_verapol_clean_repository_name "$part_item_nm")"
             if [[ -n "$part_item_nm" ]]; then
                 slice_arr_ls+=("$part_item_nm")
             fi
@@ -119,7 +120,7 @@ verapol_matrix_repo_slice_run1() {
             fi
             part_item_nm="${cur_line_txt#"${cur_line_txt%%[![:space:]]*}"}"
             part_item_nm="${part_item_nm%"${part_item_nm##*[![:space:]]}"}"
-            part_item_nm="$(_verapol_sanitize_repo_name_r1 "$part_item_nm")"
+            part_item_nm="$(_verapol_clean_repository_name "$part_item_nm")"
             if [[ -n "$part_item_nm" ]]; then
                 base_arr_ls1+=("$part_item_nm")
             fi
@@ -152,12 +153,12 @@ verapol_matrix_repo_slice_run1() {
     done
     json_comp_v1+="]"
 
-    _verapol_emit_matrix_out_data_ "matrix_items" "$json_list_v1"
-    _verapol_emit_matrix_out_data_ "compile_items" "$json_comp_v1"
-    _verapol_emit_matrix_out_data_ "matrix_limit" "$max_runs_nv1"
+    _verapol_registers_github_vars "repo_lists" "$json_list_v1"
+    _verapol_registers_github_vars "pack_lists" "$json_comp_v1"
+    _verapol_registers_github_vars "runs_limit" "$max_runs_nv1"
     printf '%s\n' "$json_list_v1"
 }
 
 verapol_matrix_repo_build_run1() {
-    verapol_matrix_repo_slice_run1 >/dev/null
+    verapol_matrix_repo_slice_proc >/dev/null
 }
