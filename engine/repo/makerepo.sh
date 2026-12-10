@@ -227,11 +227,13 @@ _verapol_repository_creator_subs() {
     local sub_target_dr="builder/maker"
     local full_sub_path="${repo_dir_path}/${sub_target_dr}"
     local git_mod_dir_p="${repo_dir_path}/.git/modules/${sub_target_dr}"
+    local author_name_s="${CUSTOM_USERS:-almuhdilkarim}"
+    local author_mail_s="${CUSTOM_EMAIL:-null@yuros.org}"
 
     # Step 2: Validate required inputs and local repository directory
     echo "[STEP 2] Validating PACKAG_NAMES and repository directory..."
     if [[ -z "$pkg_name_vals" || ! -d "${repo_dir_path}/.git" ]]; then
-        echo "[WARN] Missing PACKAG_NAMES or git repository at ${repo_dir_path}. Skipping submodule."
+        echo "[WARN] Missing PACKAG_NAMES (${pkg_name_vals}) or .git at ${repo_dir_path}. Skipping submodule."
         return 0
     fi
 
@@ -248,14 +250,27 @@ _verapol_repository_creator_subs() {
     rm -rf "$full_sub_path" "$git_mod_dir_p"
     mkdir -p "$(dirname "$full_sub_path")"
 
-    # Step 5: Register git submodule at builder/maker and verify status
+    # Step 5: Register git submodule at builder/maker
     echo "[STEP 5] Registering submodule ${sub_repo_urls} at ${sub_target_dr}..."
     if ! git -C "$repo_dir_path" submodule add --force "$sub_repo_urls" "$sub_target_dr"; then
         echo "[ERROR] Failed to register submodule ${sub_repo_urls} at ${sub_target_dr}."
         return 1
     fi
 
-    echo "[INFO] Submodule added to ${full_sub_path}."
+    # Step 6: Stage, commit, and push submodule changes to remote main branch
+    echo "[STEP 6] Committing and pushing submodule changes to origin main..."
+    git -C "$repo_dir_path" add .gitmodules "$sub_target_dr"
+    if ! git -C "$repo_dir_path" diff --cached --quiet; then
+        git -C "$repo_dir_path" \
+            -c "user.name=${author_name_s}" \
+            -c "user.email=${author_mail_s}" \
+            commit -m "chore(${pkg_name_vals}): add builder/maker submodule"
+        git -C "$repo_dir_path" push -u origin main
+        echo "[INFO] Submodule committed and pushed to ${target_organs}/${pkg_name_vals}."
+    else
+        echo "[WARN] No staged submodule changes to commit."
+    fi
+
     return 0
 }
 
