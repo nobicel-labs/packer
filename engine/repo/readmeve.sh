@@ -63,7 +63,7 @@ _verapol_repository_readme_desc() {
 
     local package_names="${PACKAG_NAMES:-}"
     local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
-    local pkg_html_s="${page_data:-}"
+    local raw_page_html="${page_data:-}"
 
     # Validate required staging file, package identifier, and HTML source
     echo "[STEP] Validating staging README file, PACKAG_NAMES, and page_data..."
