@@ -412,8 +412,11 @@ _verapol_repository_readme_pack() {
 
 
 _verapol_repository_readme_deps() {
+
     local package_names="${PACKAG_NAMES:-}"
     local raw_page_html="${page_data:-}"
+    local deps_py_paths="${PARSER_SCRIPT:-engine/help}/homes-dependler.py"
+
 
     # Validate required staging file and package identifier
     echo "[STEP] Validating staging README file and PACKAG_NAMES..."
@@ -427,81 +430,21 @@ _verapol_repository_readme_deps() {
         return 1
     fi
 
-    if [[ -z "$raw_page_html" ]]; then
-        echo "[WARN] page_data is empty; applying 'None' defaults to dependency placeholders."
-    fi
-
-    # Helper to extract items under a section heading inside a target HTML block (#pkgdepslist or #pkgreqs)
-    _extract_deps_b() {
-        local block_id_s="$1"
-        local label_rx_s="$2"
-        printf '%s\n' "$raw_page_html" | awk -v bid="$block_id_s" -v lbl="$label_rx_s" '
-            BEGIN {
-                in_block = 0
-                in_sec = 0
-                out = ""
-            }
-            {
-                line = $0
-                if (index(line, "id=\"" bid "\"") > 0 || index(line, "id=\x27" bid "\x27") > 0) {
-                    in_block = 1
-                    next
-                }
-                if (in_block && match(line, /<div[^>]*id=/)) {
-                    in_block = 0
-                    in_sec = 0
-                }
-                if (!in_block) next
-
-                low = tolower(line)
-                gsub(/<[^>]*>/, " ", low)
-                gsub(/[[:space:]]+/, " ", low)
-                gsub(/^ +| +$/, "", low)
-
-                if (low ~ /^dependencies \(/ || low ~ /^dependencies:/ || low == "dependencies" ||
-                    low ~ /^make dependencies/ || low ~ /^optional dependencies/ ||
-                    low ~ /^check dependencies/ || low ~ /^required by/) {
-                    if (low ~ lbl) {
-                        in_sec = 1
-                    } else if (in_sec) {
-                        in_sec = 0
-                    }
-                    next
-                }
-
-                if (in_sec && match(line, /<a[^>]*>[^<]+<\/a>/)) {
-                    s = line
-                    while (match(s, /<a[^>]*>[^<]+<\/a>/)) {
-                        item = substr(s, RSTART, RLENGTH)
-                        gsub(/<[^>]*>/, "", item)
-                        gsub(/^[[:space:]]+|[[:space:]]+$/, "", item)
-                        if (length(item) > 0 && item !~ /\(.*\)/) {
-                            if (out == "") out = item
-                            else out = out ", " item
-                        }
-                        s = substr(s, RSTART + RLENGTH)
-                    }
-                }
-            }
-            END {
-                print out
-            }
-        '
-    }
-
-    echo "[STEP] Extracting dependency lists from page_data..."
     local deps_list_v=""
     local make_list_v=""
     local opts_list_v=""
     local chck_list_v=""
     local reqs_list_v=""
 
-    if [[ -n "$raw_page_html" ]]; then
-        deps_list_v="$(_extract_deps_b "pkgdepslist" "^dependencies")"
-        make_list_v="$(_extract_deps_b "pkgdepslist" "^make dependencies")"
-        opts_list_v="$(_extract_deps_b "pkgdepslist" "^optional dependencies")"
-        chck_list_v="$(_extract_deps_b "pkgdepslist" "^check dependencies")"
-        reqs_list_v="$(_extract_deps_b "pkgreqs" "^required by")"
+    if [[ -n "$raw_page_html" && -f "$deps_py_paths" ]]; then
+        echo "[STEP] Extracting dependency lists via ${deps_py_paths}..."
+        deps_list_v="$(printf '%s\n' "$raw_page_html" | python3 "$deps_py_paths" --deps || true)"
+        make_list_v="$(printf '%s\n' "$raw_page_html" | python3 "$deps_py_paths" --make || true)"
+        opts_list_v="$(printf '%s\n' "$raw_page_html" | python3 "$deps_py_paths" --opts || true)"
+        chck_list_v="$(printf '%s\n' "$raw_page_html" | python3 "$deps_py_paths" --check || true)"
+        reqs_list_v="$(printf '%s\n' "$raw_page_html" | python3 "$deps_py_paths" --reqs || true)"
+    else
+        echo "[WARN] page_data or parser script ('${deps_py_paths}') unavailable; applying 'None' defaults."
     fi
 
     # Fallback when empty
@@ -510,6 +453,8 @@ _verapol_repository_readme_deps() {
     opts_list_v="${opts_list_v:-None}"
     chck_list_v="${chck_list_v:-None}"
     reqs_list_v="${reqs_list_v:-None}"
+
+    echo "[INFO] DEPS='${deps_list_v}' | MAKE='${make_list_v}' | OPTS='${opts_list_v}' | CHECK='${chck_list_v}' | REQS='${reqs_list_v}'"
 
     # Replace table placeholders natively in Bash
     echo "[STEP] Updating dependency placeholders in ${readme_stages}..."
