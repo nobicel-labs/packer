@@ -283,7 +283,7 @@ _verapol_repository_readme_feat() {
 
 
 _verapol_repository_readme_pack() {
-    
+
     local package_names="${PACKAG_NAMES:-}"
     local archie_models="${ARCHIE_MODEL:-x86_64}"
     local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
@@ -472,7 +472,67 @@ _verapol_repository_readme_pull() {
 
 _verapol_repository_readme_push() {
     
-    # push readme to target repo
+    local organ_targets="${TARGET_ORGAN:-}"
+    local package_names="${PACKAG_NAMES:-}"
+    local author_name_s="${CUSTOM_USERS:-almuhdilkarim}"
+    local author_mail_s="${CUSTOM_EMAIL:-null@yuros.org}"
+    local readme_stages="${readme_stages:-}"
+    local repo_auth_url="${repo_auth_url:-}"
+    local readme_pathss="${readme_pathss:-README.md}"
+    local work_dir_root="${WORKDIR_REPOS:-/tmp/verapol-readme}"
+
+    # Validate required staging file and target repository coordinates before pushing
+    echo "[STEP] Validating staging README file and target repository variables..."
+    if [[ -z "$readme_stages" || ! -f "$readme_stages" ]]; then
+        echo "[ERROR] Staging README file is not available: ${readme_stages}" >&2
+        return 1
+    fi
+
+    if [[ -z "$organ_targets" || -z "$package_names" ]]; then
+        echo "[ERROR] Missing required environment variables: TARGET_ORGAN or PACKAG_NAMES." >&2
+        return 1
+    fi
+
+    local cloned_repo_d="${work_dir_root}/${organ_targets}/${package_names}/repo"
+    local target_file_p="${cloned_repo_d}/${readme_pathss}"
+
+    # Clone target repository if it was not already prepared during pull stage
+    if [[ ! -d "${cloned_repo_d}/.git" ]]; then
+        echo "[STEP] Cloned repository not found locally; cloning ${organ_targets}/${package_names}..."
+        local repo_push_url="$repo_auth_url"
+        if [[ -z "$repo_push_url" ]]; then
+            repo_push_url="https://github.com/${organ_targets}/${package_names}.git"
+            if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+                repo_push_url="https://x-access-token:${GITHUB_TOKEN}@github.com/${organ_targets}/${package_names}.git"
+            fi
+        fi
+        rm -rf "$cloned_repo_d"
+        mkdir -p "$cloned_repo_d"
+        git clone --depth 1 "$repo_push_url" "$cloned_repo_d" >/dev/null 2>&1
+    fi
+
+    # Copy staged README content into target repository working tree
+    echo "[STEP] Copying staged README into ${target_file_p}..."
+    mkdir -p "$(dirname "$target_file_p")"
+    cp "$readme_stages" "$target_file_p"
+
+    # Configure local Git author identity and stage README changes
+    echo "[STEP] Configuring Git author (${author_name_s} <${author_mail_s}>) and staging changes..."
+    git -C "$cloned_repo_d" config user.name "$author_name_s"
+    git -C "$cloned_repo_d" config user.email "$author_mail_s"
+    git -C "$cloned_repo_d" add "$readme_pathss"
+
+    # Commit and push only when there are actual file changes
+    echo "[STEP] Checking repository diff before committing and pushing..."
+    if git -C "$cloned_repo_d" diff --cached --quiet; then
+        echo "[STEP] No README changes detected for ${organ_targets}/${package_names}; skipping commit and push."
+        return 0
+    fi
+
+    echo "[STEP] Committing and pushing ${readme_pathss} to ${organ_targets}/${package_names}..."
+    git -C "$cloned_repo_d" commit -m "docs(${package_names}): update ${readme_pathss}" >/dev/null 2>&1
+    git -C "$cloned_repo_d" push origin HEAD >/dev/null 2>&1
+
     return 0
 }
 
