@@ -73,15 +73,13 @@ jobs:
       - name: Generate Package list
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-          OWNERS_REPOS: ${{ github.repository_owner }}
-          CUSTOM_ORGAN: ${{ inputs.custom_target }}
-          DISTRO_ORGAN: ${{ inputs.distro_target }}
-          CUSTOM_REPOS: ${{ inputs.custom_source }}
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_ORGAN: ${{ inputs.distro_target || inputs.custom_target || github.repository_owner }}
+          AUTHOR_MAILS: ${{ inputs.custom_email  || 'null@yuros.org' }}
+          AUTHOR_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+          TARGET_REPOS: ${{ inputs.custom_source }}
           COMMIT_REPOS: ${{ inputs.commit_change }}
           ARCHIE_MODEL: ${{ inputs.archie_models }}
-          AUTHOR_MAILS: ${{ inputs.custom_email || 'null@yuros.org' }}
-          AUTHOR_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
           TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
           TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
           TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
