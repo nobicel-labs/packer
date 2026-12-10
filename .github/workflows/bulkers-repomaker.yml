@@ -106,21 +106,21 @@ jobs:
   prepare-matrix:
     runs-on: ubuntu-latest
     env:
-      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
       TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-      CUSTOM_EMAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
-      CUSTOM_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
+      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
       RELASE_FORCE: ${{ inputs.force_release || 'false' }}
       PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
       MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
-      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
       LIMITS_TESTS: ${{ inputs.limit_testing || '0' }}
       BUILDS_FROMS: ${{ inputs.building_from || '1' }}
-      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
-      COOLER_TIMER: ${{ inputs.cooler_timer || '2' }}
+      COOLER_TIMER: ${{ inputs.cooler_timer  || '2' }}
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
       TELE_BOTPOOL: ${{ secrets.TEAM_TOPIC }}
@@ -159,21 +159,21 @@ jobs:
       GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
       TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-      CUSTOM_EMAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
-      CUSTOM_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
-      README_PATHS: ${{ inputs.readme_source || 'README.md' }}
-      ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
-      RELASE_FORCE: ${{ inputs.force_release || 'false' }}
-      PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
-      MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
-      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
-      BUILDS_FROMS: ${{ inputs.building_from || '1' }}
-      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
-      PACKAG_NAMES: ${{ matrix.package }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
       COMPILE_LIST: ${{ needs.prepare-matrix.outputs.pack_lists }}
+      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+      README_PATHS: ${{ inputs.readme_source || 'README.md' }}
+      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
+      ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
+      PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
+      RELASE_FORCE: ${{ inputs.force_release || 'false' }}
+      MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
+      BUILDS_FROMS: ${{ inputs.building_from || '1' }}
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
       TELE_BOTPOOL: ${{ secrets.TEAM_TOPIC }}
+      PACKAG_NAMES: ${{ matrix.package }}
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJson(needs.prepare-matrix.outputs.runs_limit) }}
@@ -217,17 +217,17 @@ jobs:
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
       CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
       CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      REPO_COUNTER: ${{ needs.prepare-matrix.outputs.repo_count }}
+      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
-      COOLER_TIMER: ${{ inputs.cooler_timer  || '1' }}
+      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
       RELASE_FORCE: ${{ inputs.force_release || 'false' }}
       PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
       MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
-      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
+      COOLER_TIMER: ${{ inputs.cooler_timer  || '1' }}
       LIMITS_TESTS: ${{ inputs.limit_testing || '0' }}
       BUILDS_FROMS: ${{ inputs.building_from || '1' }}
-      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
-      REPO_COUNTS: ${{ needs.prepare-matrix.outputs.repo_count }}
     outputs:
       sync_repodb: ${{ steps.dispatch_step.outputs.sync_repodb }}
     steps:
@@ -236,22 +236,22 @@ jobs:
         run: |
           set -euo pipefail
 
-          from_idx="${BUILDS_FROMS:-1}"
+          from_jobs="${BUILDS_FROMS:-1}"
           step_size="${MATRIX_RUNER:-5}"
-          total_repos="${REPO_COUNTS:-0}"
+          repo_jobs="${REPO_COUNTER:-0}"
           max_limit="${LIMITS_TESTS:-0}"
-          next_counts=$((from_idx + step_size))
+          next_jobs=$((from_jobs + step_size))
 
-          echo "[INFO]: from_idx=${from_idx}, step_size=${step_size}, next_counts=${next_counts}, total_repos=${total_repos}, max_limit=${max_limit}"
+          echo "[INFO]: from_jobs=${from_jobs}, step_size=${step_size}, next_jobs=${next_jobs}, repo_jobs=${repo_jobs}, max_limit=${max_limit}"
 
-          if [[ ! "$total_repos" =~ ^[0-9]+$ || "$next_counts" -gt "$total_repos" ]]; then
-            echo "Done: no remaining packages (next offset: ${next_counts}, total: ${total_repos})."
+          if [[ ! "$repo_jobs" =~ ^[0-9]+$ || "$next_jobs" -gt "$repo_jobs" ]]; then
+            echo "Done: no remaining packages (next offset: ${next_jobs}, total: ${repo_jobs})."
             echo "sync_repodb=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          if [[ "$max_limit" =~ ^[0-9]+$ && "$max_limit" -gt 0 && "$next_counts" -gt "$max_limit" ]]; then
-            echo "Stopped: reached limit_testing (${max_limit}), next offset would be ${next_counts}."
+          if [[ "$max_limit" =~ ^[0-9]+$ && "$max_limit" -gt 0 && "$next_jobs" -gt "$max_limit" ]]; then
+            echo "Stopped: reached limit_testing (${max_limit}), next offset would be ${next_jobs}."
             echo "sync_repodb=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -263,7 +263,7 @@ jobs:
             --arg release_model "$RELEAS_MODEL" \
             --arg archie_models "$ARCHIE_MODEL" \
             --arg package_group "$PACKAG_GROUP" \
-            --arg building_from "$next_counts" \
+            --arg building_from "$next_jobs" \
             --arg matrix_runers "$step_size" \
             --arg force_release "$RELASE_FORCE" \
             --arg limit_testing "${LIMITS_TESTS:-0}" \
