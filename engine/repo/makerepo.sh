@@ -95,33 +95,24 @@ _verapol_repository_creator_rels() {
         return 0
     fi
 
-    # Step 4: Enable or disable releases via GitHub REST API based on COMPILE_LIST
+    # Step 4: Enable or disable releases on target repository based on COMPILE_LIST
     if [[ "$is_pkg_listed" -eq 1 ]]; then
         echo "[STEP 4] '${pkg_name_vals}' found in COMPILE_LIST. Enabling releases on ${full_repo_str}..."
         if [[ -n "$github_tkn_id" ]]; then
-            GH_TOKEN="$github_tkn_id" gh api -X PATCH "repos/${full_repo_str}" -F has_releases=true >/dev/null
+            GH_TOKEN="$github_tkn_id" gh repo edit "$full_repo_str" --enable-releases
         else
-            gh api -X PATCH "repos/${full_repo_str}" -F has_releases=true >/dev/null
+            gh repo edit "$full_repo_str" --enable-releases
         fi
         echo "[INFO] Releases enabled for ${full_repo_str}."
     else
         echo "[STEP 4] '${pkg_name_vals}' not in COMPILE_LIST. Disabling releases on ${full_repo_str}..."
         if [[ -n "$github_tkn_id" ]]; then
-            GH_TOKEN="$github_tkn_id" gh api -X PATCH "repos/${full_repo_str}" -F has_releases=false >/dev/null
+            GH_TOKEN="$github_tkn_id" gh repo edit "$full_repo_str" --enable-releases=false
         else
-            gh api -X PATCH "repos/${full_repo_str}" -F has_releases=false >/dev/null
+            gh repo edit "$full_repo_str" --enable-releases=false
         fi
         echo "[INFO] Releases disabled for ${full_repo_str}."
     fi
-
-    # Step 5: Set has_packages to false when currently true
-    echo "[STEP 5] has_packages is true. Setting has_packages=false on ${full_repo_str}..."
-    if [[ -n "$github_tkn_id" ]]; then
-        GH_TOKEN="$github_tkn_id" gh api -X PATCH "repos/${full_repo_str}" -F has_packages=false >/dev/null
-    else
-        gh api -X PATCH "repos/${full_repo_str}" -F has_packages=false >/dev/null
-    fi
-    echo "[INFO] has_packages set to false on ${full_repo_str}."
 
     return 0
 }
