@@ -65,6 +65,8 @@ jobs:
           TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
         run: |
           set -euo pipefail
+          set -x
+          
           pacman -Syu --noconfirm --needed bash ca-certificates coreutils curl git grep pacman
 
           chmod +x engine/main/taskrun-makeindex.sh
