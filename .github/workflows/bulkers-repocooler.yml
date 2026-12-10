@@ -1,4 +1,4 @@
-name: Cooldown Queue Runner
+name: Package Repository Coolers
 
 on:
   workflow_dispatch:
