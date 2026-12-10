@@ -412,17 +412,119 @@ _verapol_repository_readme_pack() {
 
 
 _verapol_repository_readme_deps() {
+    local package_names="${PACKAG_NAMES:-}"
+    local raw_page_html="${page_data:-}"
 
-    #source https://archlinux.org/packages/extra/x86_64/[package_name] denan id pkgdepslist
-    #
-    # set list of Dependencies
-    # Set list of Make Dependencies
-    # Set list of Make Dependencies
-    # set list of Optional Dependencies
-    # set list of Check Dependencies
+    # Validate required staging file and package identifier
+    echo "[STEP] Validating staging README file and PACKAG_NAMES..."
+    if [[ -z "${readme_stages:-}" || ! -f "${readme_stages:-}" ]]; then
+        echo "[ERROR] Staging README file is not available: ${readme_stages:-}" >&2
+        return 1
+    fi
 
-    #source https://archlinux.org/packages/extra/x86_64/[package_name] denan id pkgreqs
-    # set list of Required By
+    if [[ -z "$package_names" ]]; then
+        echo "[ERROR] Missing required environment variable: PACKAG_NAMES." >&2
+        return 1
+    fi
+
+    if [[ -z "$raw_page_html" ]]; then
+        echo "[WARN] page_data is empty; applying 'None' defaults to dependency placeholders."
+    fi
+
+    # Helper to extract items under a section heading inside a target HTML block (#pkgdepslist or #pkgreqs)
+    _extract_deps_b() {
+        local block_id_s="$1"
+        local label_rx_s="$2"
+        printf '%s\n' "$raw_page_html" | awk -v bid="$block_id_s" -v lbl="$label_rx_s" '
+            BEGIN {
+                in_block = 0
+                in_sec = 0
+                out = ""
+            }
+            {
+                line = $0
+                if (index(line, "id=\"" bid "\"") > 0 || index(line, "id=\x27" bid "\x27") > 0) {
+                    in_block = 1
+                    next
+                }
+                if (in_block && match(line, /<div[^>]*id=/)) {
+                    in_block = 0
+                    in_sec = 0
+                }
+                if (!in_block) next
+
+                low = tolower(line)
+                gsub(/<[^>]*>/, " ", low)
+                gsub(/[[:space:]]+/, " ", low)
+                gsub(/^ +| +$/, "", low)
+
+                if (low ~ /^dependencies \(/ || low ~ /^dependencies:/ || low == "dependencies" ||
+                    low ~ /^make dependencies/ || low ~ /^optional dependencies/ ||
+                    low ~ /^check dependencies/ || low ~ /^required by/) {
+                    if (low ~ lbl) {
+                        in_sec = 1
+                    } else if (in_sec) {
+                        in_sec = 0
+                    }
+                    next
+                }
+
+                if (in_sec && match(line, /<a[^>]*>[^<]+<\/a>/)) {
+                    s = line
+                    while (match(s, /<a[^>]*>[^<]+<\/a>/)) {
+                        item = substr(s, RSTART, RLENGTH)
+                        gsub(/<[^>]*>/, "", item)
+                        gsub(/^[[:space:]]+|[[:space:]]+$/, "", item)
+                        if (length(item) > 0 && item !~ /\(.*\)/) {
+                            if (out == "") out = item
+                            else out = out ", " item
+                        }
+                        s = substr(s, RSTART + RLENGTH)
+                    }
+                }
+            }
+            END {
+                print out
+            }
+        '
+    }
+
+    echo "[STEP] Extracting dependency lists from page_data..."
+    local deps_list_v=""
+    local make_list_v=""
+    local opts_list_v=""
+    local chck_list_v=""
+    local reqs_list_v=""
+
+    if [[ -n "$raw_page_html" ]]; then
+        deps_list_v="$(_extract_deps_b "pkgdepslist" "^dependencies")"
+        make_list_v="$(_extract_deps_b "pkgdepslist" "^make dependencies")"
+        opts_list_v="$(_extract_deps_b "pkgdepslist" "^optional dependencies")"
+        chck_list_v="$(_extract_deps_b "pkgdepslist" "^check dependencies")"
+        reqs_list_v="$(_extract_deps_b "pkgreqs" "^required by")"
+    fi
+
+    # Fallback when empty
+    deps_list_v="${deps_list_v:-None}"
+    make_list_v="${make_list_v:-None}"
+    opts_list_v="${opts_list_v:-None}"
+    chck_list_v="${chck_list_v:-None}"
+    reqs_list_v="${reqs_list_v:-None}"
+
+    # Replace table placeholders natively in Bash
+    echo "[STEP] Updating dependency placeholders in ${readme_stages}..."
+    local readme_raw_s
+    readme_raw_s="$(<"$readme_stages")"
+
+    readme_raw_s="${readme_raw_s//"[DEPS_DATA]"/"$deps_list_v"}"
+    readme_raw_s="${readme_raw_s//"[MAKE_DATA]"/"$make_list_v"}"
+    readme_raw_s="${readme_raw_s//"[OPTS_DATA]"/"$opts_list_v"}"
+    readme_raw_s="${readme_raw_s//"[CHECK_DATA]"/"$chck_list_v"}"
+    readme_raw_s="${readme_raw_s//"[REQS_DATA]"/"$reqs_list_v"}"
+
+    printf '%s\n' "$readme_raw_s" > "$readme_stages"
+
+    export deps_list_v make_list_v opts_list_v chck_list_v reqs_list_v
     return 0
 }
 
@@ -493,6 +595,7 @@ _verapol_repository_readme_pull() {
     return 0
 }
 
+
 _verapol_repository_readme_data() {
     # Step 1: Load target environment variables with uniform 13-character variable names
     echo "[STEP 1] Loading package name, architecture, and target URL..."
@@ -524,6 +627,7 @@ _verapol_repository_readme_data() {
 
     return 0
 }
+
 
 _verapol_repository_readme_push() {
 
