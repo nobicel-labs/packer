@@ -324,7 +324,10 @@ _verapol_repository_readme_pack() {
         sign_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --sig-date || true)"
     fi
 
-    main_info_v="$(gh api "/orgs/${TARGET_ORGAN}/members?role=admin" --paginate --jq '.[].login')"
+    main_info_v="$({
+        gh api "/orgs/${TARGET_ORGAN}/members?role=admin" --paginate --jq '.[].login' 2>/dev/null || true
+        gh api "/repos/${TARGET_ORGAN}/${PACKAG_NAMES}/contributors" --paginate --jq '.[].login' 2>/dev/null || true
+    } | awk 'NF' | sort -u | paste -sd ', ' -)"
 
     # Log extracted values for debugging
     echo "[STEP] Parsed values -> ARCH='${arch_info_v}', REPO='${repo_info_v}', UPST='${upst_info_v}', LICE='${lice_info_v}', MAIN='${main_info_v}'"
