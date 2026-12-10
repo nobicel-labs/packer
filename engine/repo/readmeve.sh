@@ -97,19 +97,13 @@ _verapol_repository_readme_desc() {
         raw_desc_text="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --desc || true)"
         echo "[STEP] Raw --desc output: '${raw_desc_text}'"
     else
-        echo "[WARN] Package HTML or parser script ('${parser_script}') unavailable; falling back to package name..."
+        echo "[WARN] Package HTML or parser script ('${parser_script}') unavailable."
     fi
 
-    # Fallback to package name if description is still empty
-    if [[ -z "$raw_desc_text" ]]; then
-        echo "[STEP] Description from --desc is empty; using PACKAG_NAMES as fallback source..."
-        raw_desc_text="$package_names"
-    fi
-
-    # Normalize hyphens to spaces and capitalize the first character
-    echo "[STEP] Formatting description (replace '-' with spaces and capitalize)..."
+    # Format description text from --desc (avoid falling back to raw package title/name unless empty)
+    local desc_source_s="$raw_desc_text"
     local spaced_desc_s
-    spaced_desc_s="$(printf '%s' "$raw_desc_text" | tr '-' ' ' | sed -E 's/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+    spaced_desc_s="$(printf '%s' "$desc_source_s" | tr '-' ' ' | sed -E 's/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
     local desc_contents
     desc_contents="$(printf '%s' "$spaced_desc_s" | awk '{
         if (length($0) > 0) {
@@ -119,18 +113,24 @@ _verapol_repository_readme_desc() {
         }
     }')"
 
-    # Replace **[PACKAGE_DESCRIPTION]** natively in Bash
-    echo "[STEP] Writing formatted description ('${desc_contents}') into ${readme_stages}..."
+    # Replace **[PACKAGE_DESCRIPTION]** with description (keep placeholder untouched if --desc is empty)
+    echo "[STEP] Writing description ('${desc_contents}') into ${readme_stages}..."
     local readme_raw_s
     readme_raw_s="$(<"$readme_stages")"
     local target_mark="**[PACKAGE_DESCRIPTION]**"
-    local repl_string="**${desc_contents}**"
 
+    if [[ -z "$desc_contents" ]]; then
+        echo "[WARN] Description from --desc is empty; leaving '${target_mark}' unchanged."
+        export desc_contents=""
+        return 0
+    fi
+
+    local repl_string="**${desc_contents}**"
     if [[ "$readme_raw_s" == *"$target_mark"* ]]; then
         readme_raw_s="${readme_raw_s//"$target_mark"/"$repl_string"}"
         printf '%s\n' "$readme_raw_s" > "$readme_stages"
     else
-        echo "[WARN] Exact '${target_mark}' not found in ${readme_stages}; appending bold description..."
+        echo "[WARN] '${target_mark}' not found in ${readme_stages}; appending description..."
         printf '%s\n\n%s\n' "$readme_raw_s" "$repl_string" > "$readme_stages"
     fi
 
