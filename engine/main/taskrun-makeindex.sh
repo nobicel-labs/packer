@@ -11,7 +11,9 @@ verapol_source_repository_checks() {
     local organ_name="${TARGET_ORGAN:-}"
     local token_auth="${GITHUB_TOKEN:-}"
     local clean_path="${repos_name#/}"
+
     clean_path="${clean_path%/}"
+    
     if [[ -z "$clean_path" ]]; then
         clean_path="source"
     fi
@@ -133,7 +135,6 @@ verapol_source_repository_checks() {
     verapol_source_repository_auxile "/tmp/verapol-out/auxile.txt" "/tmp/verapol-out/refine.txt"
     verapol_source_repository_pooler "/tmp/verapol-out/pooler.txt" "/tmp/verapol-out/corest.txt" "/tmp/verapol-out/auxile.txt"
     verapol_source_repository_commit \
-        "/tmp/verapol-out/based.txt" \
         "/tmp/verapol-out/corest.txt" \
         "/tmp/verapol-out/auxile.txt" \
         "/tmp/verapol-out/refine.txt" \
@@ -253,11 +254,10 @@ verapol_source_repository_pooler() {
 
 verapol_source_repository_commit() {
 
-    local bas_filea="${1:-/tmp/verapol-out/based.txt}"
-    local cor_filea="${2:-/tmp/verapol-out/corest.txt}"
-    local aux_filea="${3:-/tmp/verapol-out/auxile.txt}"
-    local ref_filea="${4:-/tmp/verapol-out/refine.txt}"
-    local pol_filea="${5:-/tmp/verapol-out/pooler.txt}"
+    local cor_filea="${1:-/tmp/verapol-out/corest.txt}"
+    local aux_filea="${2:-/tmp/verapol-out/auxile.txt}"
+    local ref_filea="${3:-/tmp/verapol-out/refine.txt}"
+    local pol_filea="${4:-/tmp/verapol-out/pooler.txt}"
     local repo_desta="${DISTRO_DIRS:-}"
     local path_desta="${TARGET_REPOS:-${CUSTOM_REPO:-source}}"
     local auth_token="${GITHUB_KEYS:-${GITHUB_TOKEN:-}}"
@@ -270,7 +270,6 @@ verapol_source_repository_commit() {
         clean_path="source"
     fi
 
-    local raw_baseda="${DISTRO_PACK:-}"
     local work_diraa=""
 
     if [[ "$flag_cmta" != "true" ]]; then
@@ -300,15 +299,6 @@ verapol_source_repository_commit() {
         verapol_source_repository_refine "$ref_filea"
     fi
 
-    if [[ ! -f "$bas_filea" ]]; then
-        mkdir -p "$(dirname "$bas_filea")"
-        printf '%s\n' "$raw_baseda" \
-            | tr -d '\r' \
-            | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-            | (grep -v '^$' || true) \
-            | LC_ALL=C sort -u > "$bas_filea"
-    fi
-
     if [[ ! -f "$cor_filea" ]]; then
         verapol_source_repository_corest "$cor_filea" "$ref_filea"
     fi
@@ -325,7 +315,6 @@ verapol_source_repository_commit() {
     git clone --depth=1 "https://x-access-token:${auth_token}@github.com/${repo_desta}.git" "${work_diraa}/repo"
 
     mkdir -p "${work_diraa}/repo/${clean_path}"
-    cp -f "$bas_filea" "${work_diraa}/repo/${clean_path}/based.txt"
     cp -f "$cor_filea" "${work_diraa}/repo/${clean_path}/corest.txt"
     cp -f "$aux_filea" "${work_diraa}/repo/${clean_path}/auxile.txt"
     cp -f "$ref_filea" "${work_diraa}/repo/${clean_path}/refine.txt"
@@ -337,7 +326,6 @@ verapol_source_repository_commit() {
         git config user.email "$mail_autha"
 
         git add \
-            "${clean_path}/based.txt" \
             "${clean_path}/corest.txt" \
             "${clean_path}/auxile.txt" \
             "${clean_path}/refine.txt" \
@@ -346,9 +334,9 @@ verapol_source_repository_commit() {
         if git diff --cached --quiet; then
             echo "No changes detected in ${clean_path}/ for ${repo_desta}."
         else
-            git commit -m "chore(${clean_path}): update based.txt, corest.txt, auxile.txt, refine.txt, and pooler.txt"
+            git commit -m "chore(${clean_path}): update corest.txt, auxile.txt, refine.txt, and pooler.txt"
             git push origin HEAD
-            echo "Pushed based.txt, corest.txt, auxile.txt, refine.txt, and pooler.txt to ${repo_desta} (${clean_path}/)."
+            echo "Pushed corest.txt, auxile.txt, refine.txt, and pooler.txt to ${repo_desta} (${clean_path}/)."
         fi
     )
 
