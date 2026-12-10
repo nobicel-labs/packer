@@ -1,4 +1,4 @@
-name: System Sources Updating
+name: Systems Sources Updating
 
 on:
   workflow_dispatch:
