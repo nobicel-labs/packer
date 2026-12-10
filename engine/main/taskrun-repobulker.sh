@@ -29,8 +29,26 @@ _verapol_fetch_file_data_run() {
     local cand_repo_nm=""
     local http_code_st=""
     local body_payload=""
+    local base_file_nm=""
     local -a cand_list_ar=()
     local -a auth_head_ar=()
+
+    base_file_nm="${file_rel_pth##*/}"
+
+    if [[ -f "$file_rel_pth" ]]; then
+        cat "$file_rel_pth"
+        return 0
+    fi
+
+    if [[ -f "$base_file_nm" ]]; then
+        cat "$base_file_nm"
+        return 0
+    fi
+
+    if ! command -v curl >/dev/null 2>&1; then
+        echo "::warning::curl not found while fetching ${file_rel_pth}" >&2
+        return 1
+    fi
 
     if [[ -n "$auth_tok_val" ]]; then
         auth_head_ar=(-H "Authorization: Bearer ${auth_tok_val}")
@@ -59,17 +77,13 @@ _verapol_fetch_file_data_run() {
         fi
     done
 
-    if [[ -f "$file_rel_pth" ]]; then
-        cat "$file_rel_pth"
-        return 0
-    fi
-
     return 1
 }
 
 _verapol_write_out_line_data() {
     local out_key_name="$1"
-    local out_val_data="$2"
+    local out_val_data="${2:-}"
+    out_val_data="${out_val_data//$'\r'/}"
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         printf '%s=%s\n' "$out_key_name" "$out_val_data" >> "$GITHUB_OUTPUT"
     fi
@@ -133,7 +147,10 @@ verapol_source_repo_skip_run() {
 
     if [[ "$checks_num_v" -ge "$limits_num_v" ]]; then
         _verapol_write_out_line_data "skip_build" "true"
-        exit 0
+        _verapol_write_out_line_data "pack_build" ""
+        _verapol_write_out_line_data "repo_build" ""
+        _verapol_write_out_line_data "repo_count" "0"
+        return 0
     fi
 
     _verapol_write_out_line_data "skip_build" "false"
@@ -160,8 +177,10 @@ verapol_source_repo_pack_run() {
         file_rel_pth="${repo_dir_val}/based.txt"
         body_payload=$(_verapol_fetch_file_data_run "$file_rel_pth" || true)
         clean_list_v=$(_verapol_clean_line_data_run "$body_payload")
-        printf '%s\n' "$clean_list_v" > "$BASED_TARGET"
-        : > "$BASED_MARKED"
+        if [[ -n "$clean_list_v" ]]; then
+            printf '%s\n' "$clean_list_v" > "$BASED_TARGET"
+            : > "$BASED_MARKED"
+        fi
     fi
 
     if [[ -n "$clean_list_v" ]]; then
@@ -194,8 +213,10 @@ verapol_source_repo_pool_run() {
         file_rel_pth="${repo_dir_val}/pooler.txt"
         body_payload=$(_verapol_fetch_file_data_run "$file_rel_pth" || true)
         clean_list_v=$(_verapol_clean_line_data_run "$body_payload")
-        printf '%s\n' "$clean_list_v" > "$POOLS_TARGET"
-        : > "$POOLS_MARKED"
+        if [[ -n "$clean_list_v" ]]; then
+            printf '%s\n' "$clean_list_v" > "$POOLS_TARGET"
+            : > "$POOLS_MARKED"
+        fi
     fi
 
     if [[ -n "$clean_list_v" ]]; then
@@ -210,9 +231,17 @@ verapol_source_repo_pool_run() {
 
 verapol_source_repo_exec_run() {
     local BUILDS_FROMS="${BUILDS_FROMS:-1}"
+    local LIMITS_TESTS="${LIMITS_TESTS:-0}"
     local checks_num_v="${1:-$BUILDS_FROMS}"
+    local limits_num_v="${LIMITS_TESTS:-0}"
+
     verapol_source_repo_prep_run
     verapol_source_repo_skip_run "$checks_num_v"
+
+    if [[ "$limits_num_v" =~ ^[0-9]+$ && "$limits_num_v" -gt 0 && "$checks_num_v" -ge "$limits_num_v" ]]; then
+        return 0
+    fi
+
     verapol_source_repo_pack_run >/dev/null
     verapol_source_repo_pool_run >/dev/null
 }

@@ -142,7 +142,7 @@ jobs:
       - name: Build Matrix Slice
         id: matrix_slice
         env:
-          PACKAG_LISTS: ${{ steps.prebuild_pool.outputs.pack_build }}
+          PACKAG_LISTS: ${{ steps.prebuild_pool.outputs.repo_build }}
         run: |
           set -euo pipefail
           source engine/repo/repostory-matrixer.sh
