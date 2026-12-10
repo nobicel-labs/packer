@@ -1,63 +1,85 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
-# Slice pending package list into JSON matrix batch
+# Slice package list into matrix chunks
 
 set -euo pipefail
 
-verapol_matrix_repository_slice() {
-    
-    local -a all_packs=()
-    local max_count=""
-    local beg_count=""
-    local start_idx=0
-    local total_len=0
-    local json_data="["
-    local added_num=0
-    local cur_index=0
-    local pkg_title=""
-    local pkg_quote=""
 
-    mapfile -t all_packs < <(
-        printf '%s\n' "${PACKAG_LISTS:-}" \
-            | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-            | grep -v '^$'
+verapol_matrix_repository_slice() {
+
+    local raw_packs="${PACKAG_LISTS:-}"
+    local slice_size="${MATRIX_RUNER:-5}"
+    local start_from="${BUILDS_FROMS:-1}"
+    local norm_packs=""
+    local total_item=0
+    local start_idx=0
+    local end_idx=0
+    local item_name=""
+    local json_items="[]"
+    local max_limit=1
+    local skip_flag="false"
+    local -a pkg_array=()
+    local -a slice_array=()
+
+    if [[ ! "$slice_size" =~ ^[0-9]+$ || "$slice_size" -le 0 ]]; then
+        slice_size=5
+    fi
+
+    if [[ ! "$start_from" =~ ^[0-9]+$ || "$start_from" -le 0 ]]; then
+        start_from=1
+    fi
+
+    norm_packs=$(
+        printf '%s\n' "$raw_packs" \
+            | tr -d '\r' \
+            | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' \
+            | LC_ALL=C sort -u
     )
 
-    max_count="${MATRIX_RUNER:-5}"
-    if [[ "$max_count" =~ ^[0-9]+$ ]] && (( max_count >= 1 )); then
-        :
-    else
-        max_count=5
+    if [[ -n "$norm_packs" ]]; then
+        mapfile -t pkg_array <<< "$norm_packs"
     fi
 
-    beg_count="${BUILDS_FROMS:-1}"
-    if [[ "$beg_count" =~ ^[0-9]+$ ]] && (( beg_count >= 1 )); then
-        :
+    total_item="${#pkg_array[@]}"
+    start_idx=$(( start_from - 1 ))
+
+    if [[ "$total_item" -eq 0 || "$start_idx" -ge "$total_item" ]]; then
+        skip_flag="true"
+        json_items="[]"
+        max_limit=1
     else
-        beg_count=1
-    fi
-
-    start_idx=$((beg_count - 1))
-    total_len="${#all_packs[@]}"
-    json_data="["
-    added_num=0
-
-    for (( cur_index = start_idx; cur_index < total_len && added_num < max_count; cur_index++ )); do
-        pkg_title="${all_packs[$cur_index]}"
-        pkg_quote="${pkg_title//\\/\\\\}"
-        pkg_quote="${pkg_quote//\"/\\\"}"
-        if (( added_num > 0 )); then
-            json_data+=", "
+        skip_flag="false"
+        end_idx=$(( start_idx + slice_size ))
+        if [[ "$end_idx" -gt "$total_item" ]]; then
+            end_idx="$total_item"
         fi
-        json_data+="\"${pkg_quote}\""
-        added_num=$((added_num + 1))
-    done
-    json_data+="]"
+
+        slice_array=("${pkg_array[@]:start_idx:end_idx-start_idx}")
+        max_limit="${#slice_array[@]}"
+        [[ "$max_limit" -gt 0 ]] || max_limit=1
+
+        json_items="["
+        local first_item=1
+        for item_name in "${slice_array[@]}"; do
+            item_name="${item_name//\\/\\\\}"
+            item_name="${item_name//\"/\\\"}"
+            if [[ "$first_item" -eq 1 ]]; then
+                json_items="${json_items}\"${item_name}\""
+                first_item=0
+            else
+                json_items="${json_items},\"${item_name}\""
+            fi
+        done
+        json_items="${json_items}]"
+    fi
+
+    echo "--[Matrix Slice] - Total: ${total_item}, From: ${start_from}, Size: ${slice_size}, Active: ${max_limit}"
 
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         {
-            echo "matrix_items=${json_data}"
-            echo "matrix_limit=${max_count}"
+            echo "skip_build=${skip_flag}"
+            echo "matrix_items=${json_items}"
+            echo "matrix_limit=${max_limit}"
         } >> "$GITHUB_OUTPUT"
     fi
 

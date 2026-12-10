@@ -50,7 +50,7 @@ on:
         default: "5"
         type: string
       force_release:
-        description: "Rebuild Release"
+        description: "Release Rebuild"
         required: false
         default: false
         type: boolean
@@ -93,11 +93,11 @@ jobs:
   prepare-matrix:
     runs-on: ubuntu-latest
     env:
-      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
       TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
-      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
       RELASE_FORCE: ${{ inputs.force_release || 'false' }}
@@ -140,23 +140,23 @@ jobs:
     if: ${{ needs.prepare-matrix.outputs.skip_build != 'true' && needs.prepare-matrix.outputs.matrix_items != '[]' }}
     runs-on: ubuntu-latest
     env:
-      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
       TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
-      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
-      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
-      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
       RELASE_FORCE: ${{ inputs.force_release || 'false' }}
       PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
       MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
+      CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
       BUILDS_FROMS: ${{ inputs.building_from || '1' }}
+      RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+      PACKAG_NAMES: ${{ matrix.package }}
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
       TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
-      PACKAG_NAMES: ${{ matrix.package }}
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJson(needs.prepare-matrix.outputs.matrix_limit) }}
@@ -191,11 +191,11 @@ jobs:
     if: ${{ always() && needs.prepare-matrix.result == 'success' && needs.prepare-matrix.outputs.skip_build != 'true' && needs.matrix-runners.result == 'success' }}
     runs-on: ubuntu-latest
     env:
-      GITHUB_TOKEN: ${{ secrets.CORE_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.CORE_TOKEN || secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
       TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
-      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
       RELASE_FORCE: ${{ inputs.force_release || 'false' }}
@@ -204,12 +204,12 @@ jobs:
       CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
       BUILDS_FROMS: ${{ inputs.building_from || '1' }}
       RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+      WORKFLOW_FILE: "taksrun-repomaker.yml"
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
       TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
-      FLOW_RUNNERS: "taskrun-repomaker.yml"
     steps:
-      - name: Dispatch Cooldown
+      - name: Dispatch taskrun-cooldowns.yml
         run: |
           set -euo pipefail
           next_counts=$((BUILDS_FROMS + MATRIX_RUNER))
@@ -218,15 +218,15 @@ jobs:
             "$RELEAS_MODEL" \
             "$ARCHIE_MODEL" \
             "$PACKAG_GROUP" \
-            "$next_counts"  \
+            "$next_counts" \
             "$MATRIX_RUNER" \
             "$CUSTOM_REPOS" \
             "$POSTUR_REPOS")
 
-          gh workflow run taskrun-repocooler.yml \
-            -f wait_minutes="1" \
-            -f ref="${GITHUB_REF_NAME}" \
+          gh workflow run taskrun-cooldowns.yml \
             --repo "${GITHUB_REPOSITORY}" \
+            -f workflow_file="$WORKFLOW_FILE" \
+            -f wait_minutes="5" \
+            -f ref="${GITHUB_REF_NAME}" \
             -f inputs_json="$PAYLOAD_JSON" \
-            -f workflow_file="${FLOW_RUNNERS##*/}" \
             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"

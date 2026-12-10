@@ -9,7 +9,7 @@ verapol_source_repository_pools() {
 
     local target_paths="$1"
     local pack_listess="$2"
-    local repo_listess="$3"
+    local repo_listess="${3:-}"
     local temp_folders=""
     local pack_filters=""
     local repo_filters=""
@@ -87,7 +87,6 @@ verapol_source_repository_lists() {
     local custom_repos="${CUSTOM_REPOS:-}"
     local github_token="${GITHUB_TOKEN:-}"
     local packer_group="${PACKAG_GROUP:-}"
-    local distro_repos="$custom_repos/replist.txt"
     local distro_files="$custom_repos/$packer_group.txt"
     local search_paths=""
     local distro_packs=""
@@ -95,7 +94,7 @@ verapol_source_repository_lists() {
     local packs_lister=""
     local repos_lister=""
     local packer_finds="${distro_files#/}"
-    local repost_finds="${distro_repos#/}"
+
 
     # 1. distros_target + main_repository
     echo "--[Step 1] - Pool Condition 1"
@@ -143,26 +142,11 @@ verapol_source_repository_lists() {
         return 1
     fi
 
-    echo "--[Step 6] - Fetching Distro Repolist"
-    repos_lister=$(curl -sSL \
-        -H "Accept: application/vnd.github.raw+json" \
-        ${github_token:+-H "Authorization: Bearer ${github_token}"} \
-        "https://api.github.com/repos/${target_paths}/contents/${repost_finds}" || true)
-
-    if [[ "$repos_lister" == *"\"message\":"* && "$repos_lister" == *"\"status\":"* ]]; then
-        echo "Info: Target file (${distro_repos}) not found in ${target_paths}, treating registered repo list as empty."
-        repos_lister=""
-    elif [[ -z "${repos_lister//[[:space:]]/}" ]]; then
-        echo "Info: Target file (${distro_repos}) in ${target_paths} is empty, treating registered repo list as empty."
-        repos_lister=""
-    fi
 
     echo "--[Step 6] - Distro Environment Registration"
     echo "Distro Dirs: $target_paths"
     echo "Distro Pack:"
     printf '%s\n' "$packs_lister"
-    echo "Distro Repo:"
-    printf '%s\n' "$repos_lister"
 
     verapol_source_repository_pools "$target_paths" "$packs_lister" "$repos_lister"
 }
