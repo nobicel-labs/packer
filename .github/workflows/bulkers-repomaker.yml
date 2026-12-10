@@ -1,4 +1,4 @@
-name: Package Repository Builds
+name: Package Repository Maker
 
 on:
   workflow_dispatch:
