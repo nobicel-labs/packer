@@ -196,7 +196,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "Create README for ${PACKAG_NAMES}"
-          source engine/repo/readmev.sh
+          source engine/repo/readmeve.sh
           verapol_repository_readme_init
 
       - name: 3. Creating Release
