@@ -1,4 +1,4 @@
-name: Package Repository Database
+name: Packers Database Makers
 
 on:
   workflow_dispatch:
