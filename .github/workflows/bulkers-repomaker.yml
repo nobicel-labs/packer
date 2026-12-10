@@ -183,12 +183,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: 1. Cloning Posture
+      - name: 1. Create Repository
         id: step_clone
         run: |
           set -euo pipefail
           echo "Target repo: ${PACKAG_NAMES} in ${TARGET_ORGAN}"
-
+          source engine/repo/makerepo.sh
+          verapol_packers_repository_proc
+          
       - name: 2. Creating Readme
         id: step_readme
         run: |
