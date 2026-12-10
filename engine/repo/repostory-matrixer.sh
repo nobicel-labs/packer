@@ -73,9 +73,11 @@ verapol_matrix_repo_slice_proc() {
     local -a base_arr_ls1=()
     local -a comp_arr_ls1=()
 
+
     if [[ ! "$start_idx_nv" =~ ^[0-9]+$ || "$start_idx_nv" -lt 1 ]]; then
         start_idx_nv=1
     fi
+
     if [[ ! "$max_runs_nv1" =~ ^[0-9]+$ || "$max_runs_nv1" -lt 1 ]]; then
         max_runs_nv1=1
     fi
@@ -83,6 +85,7 @@ verapol_matrix_repo_slice_proc() {
     slice_end_nv=$((start_idx_nv + max_runs_nv1 - 1))
 
     if [[ "$max_limit_nv" =~ ^[0-9]+$ && "$max_limit_nv" -gt 0 ]]; then
+
         if [[ "$start_idx_nv" -gt "$max_limit_nv" ]]; then
             slice_end_nv=0
         elif [[ "$slice_end_nv" -gt "$max_limit_nv" ]]; then
@@ -91,6 +94,7 @@ verapol_matrix_repo_slice_proc() {
     fi
 
     if [[ "$slice_end_nv" -ge "$start_idx_nv" && -f "$src_file_pth" ]]; then
+
         while IFS= read -r cur_line_txt || [[ -n "$cur_line_txt" ]]; do
             line_pos_num=$((line_pos_num + 1))
             if [[ "$line_pos_num" -lt "$start_idx_nv" ]]; then
@@ -108,49 +112,65 @@ verapol_matrix_repo_slice_proc() {
         done < "$src_file_pth"
     fi
 
+
     if [[ "$slice_end_nv" -ge "$start_idx_nv" && -f "$comp_file_p1" ]]; then
+
         line_pos_num=0
         while IFS= read -r cur_line_txt || [[ -n "$cur_line_txt" ]]; do
+
             line_pos_num=$((line_pos_num + 1))
+
             if [[ "$line_pos_num" -lt "$start_idx_nv" ]]; then
                 continue
             fi
+
             if [[ "$line_pos_num" -gt "$slice_end_nv" ]]; then
                 break
             fi
+
             part_item_nm="${cur_line_txt#"${cur_line_txt%%[![:space:]]*}"}"
             part_item_nm="${part_item_nm%"${part_item_nm##*[![:space:]]}"}"
             part_item_nm="$(_verapol_clean_repository_name "$part_item_nm")"
+
             if [[ -n "$part_item_nm" ]]; then
                 base_arr_ls1+=("$part_item_nm")
             fi
+
         done < "$comp_file_p1"
     fi
 
     for (( item_idx_num = 0; item_idx_num < ${#slice_arr_ls[@]}; item_idx_num++ )); do
+
         part_item_nm="${slice_arr_ls[$item_idx_num]}"
         base_item_nm="${base_arr_ls1[$item_idx_num]:-}"
+
         if [[ -n "$part_item_nm" && "$part_item_nm" == "$base_item_nm" ]]; then
             comp_arr_ls1+=("$part_item_nm")
         fi
     done
 
     for (( item_idx_num = 0; item_idx_num < ${#slice_arr_ls[@]}; item_idx_num++ )); do
+
         part_item_nm="${slice_arr_ls[$item_idx_num]//\"/\\\"}"
+
         if [[ "$item_idx_num" -gt 0 ]]; then
             json_list_v1+=","
         fi
         json_list_v1+="\"${part_item_nm}\""
     done
+
     json_list_v1+="]"
 
     for (( item_idx_num = 0; item_idx_num < ${#comp_arr_ls1[@]}; item_idx_num++ )); do
+
         part_item_nm="${comp_arr_ls1[$item_idx_num]//\"/\\\"}"
+
         if [[ "$item_idx_num" -gt 0 ]]; then
             json_comp_v1+=","
         fi
         json_comp_v1+="\"${part_item_nm}\""
     done
+    
     json_comp_v1+="]"
 
     _verapol_registers_github_vars "repo_lists" "$json_list_v1"
