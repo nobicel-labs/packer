@@ -97,7 +97,6 @@ _verapol_repository_creator_tags() {
 }
 
 _verapol_repository_creator_link() {
-    
     # General Guide: Extract Repository/Upstream URL from pkginfo table and set GitHub homepage link.
     # Declare local variables for repository identifier, token, link URL, and JSON payload.
     local repofullname="${repofullname:-}"
@@ -125,7 +124,6 @@ _verapol_repository_creator_link() {
 }
 
 _verapol_repository_creator_make() {
-
     # General Guide: Attach Arch Linux packaging repository as a Git submodule without failing on index entries.
     # Declare local variables for package slug, main repo path, relative submodule path, and GitLab URL.
     local pkgnamevalue="${PACKAG_NAMES:-}"
@@ -186,11 +184,12 @@ _verapol_repository_creator_rels() {
 _verapol_repository_creator_seed() {
     # General Guide: Clone packers template if active, otherwise create directory with README and MIT license from datums.
     local packersurlin="https://github.com/rozard-labs/packers.git"
-    local pkgnamevalue="${PACKAG_NAMES:-repository}"
     local makerepodirx=""
     local rootfoldirxx=""
     local licsrcpathxx=""
     local licdstpathxx=""
+    local rdmnsrcpathx=""
+    local rdmdstpathxx=""
 
     rm -rf "$targetfoldir"
     if git ls-remote --heads "$packersurlin" >/dev/null 2>&1; then
@@ -198,14 +197,18 @@ _verapol_repository_creator_seed() {
         return 0
     fi
 
-    # Resolve root_dir/datums/license/mit.md relative to root_dir/engine/repo/makerepo.sh.
+    # Resolve root_dir paths relative to root_dir/engine/repo/makerepo.sh.
     makerepodirx="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     rootfoldirxx="$(cd "${makerepodirx}/../.." && pwd)"
     licsrcpathxx="${rootfoldirxx}/datums/license/mit.md"
     licdstpathxx="${targetfoldir}/LICENSE"
+    rdmnsrcpathx="${rootfoldirxx}/datums/tempa/README.md"
+    rdmdstpathxx="${targetfoldir}/README.md"
 
     mkdir -p "$targetfoldir"
-    printf '# %s\n\nPackaged repository for %s.\n' "$pkgnamevalue" "$pkgnamevalue" > "${targetfoldir}/README.md"
+    if [[ -f "$rdmnsrcpathx" ]]; then
+        cp -f "$rdmnsrcpathx" "$rdmdstpathxx"
+    fi
     if [[ -f "$licsrcpathxx" ]]; then
         cp -f "$licsrcpathxx" "$licdstpathxx"
     fi
