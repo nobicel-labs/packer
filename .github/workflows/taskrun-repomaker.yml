@@ -204,12 +204,11 @@ jobs:
       CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
       BUILDS_FROMS: ${{ inputs.building_from || '1' }}
       RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
-      WORKFLOW_FILE: "taksrun-repomaker.yml"
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
       TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
     steps:
-      - name: Dispatch taskrun-cooldowns.yml
+      - name: Dispatch taskrun-repocooler.yml
         run: |
           set -euo pipefail
           next_counts=$((BUILDS_FROMS + MATRIX_RUNER))
@@ -225,8 +224,8 @@ jobs:
 
           gh workflow run taskrun-cooldowns.yml \
             --repo "${GITHUB_REPOSITORY}" \
-            -f workflow_file="$WORKFLOW_FILE" \
             -f wait_minutes="5" \
             -f ref="${GITHUB_REF_NAME}" \
             -f inputs_json="$PAYLOAD_JSON" \
+            -f workflow_file="taskrun-repocooler.yml" \
             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"
