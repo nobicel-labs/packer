@@ -27,16 +27,6 @@ on:
         options:
           - "x86_64"
           - "aarch64"
-      package_group:
-        description: "Package Group"
-        required: true
-        default: "based"
-        type: choice
-        options:
-          - "based"
-          - "corest"
-          - "auxile"
-          - "libs32"
       custom_users:
         description: "Author Name"
         required: false
@@ -79,7 +69,6 @@ jobs:
           TARGET_REPOS: ${{ inputs.custom_source }}
           COMMIT_REPOS: ${{ inputs.commit_change }}
           ARCHIE_MODEL: ${{ inputs.archie_models }}
-          PACKAGE_GROUP: ${{ inputs.package_group }}
           TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
           TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
           TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
@@ -97,4 +86,4 @@ jobs:
           source engine/main/taskrun-packagedb.sh
 
           mkdir -p /tmp/verapol-out
-          verapol_source_databases_checks
+          verapol_source_databases_builds

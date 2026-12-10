@@ -15,142 +15,25 @@ verapol_source_repolinux_baseed() {
 }
 
 
-verapol_source_repolinux_checks() {
-
-    local -a candidates=()
-    local target_organ="${TARGET_ORGAN:-}"
-    local custom_organ="${CUSTOM_ORGAN:-}"
-    local target_repos="${TARGET_REPOS:-}"
-    local owners_repos="${OWNERS_REPOS:-}"
-    local github_token="${GITHUB_TOKEN:-}"
-    local distro_files="${target_repos}/based.txt"
-    local target_finds="${distro_files#/}"
-    local search_paths=""
-    local distro_packs=""
-    local target_paths=""
-    local distro_items=""
-
-    # 1. distros_target + main_repository
-    echo "--[Step 1] - Pool Condition 1"
-    if [[ -n "$target_organ" && -n "$target_repos" ]]; then
-        candidates+=("${target_organ}/${target_repos}")
-    fi
-
-    if [[ -n "$target_organ" ]]; then
-        candidates+=("${target_organ}/${target_organ}.github.io")
-    fi
-
-    if [[ -n "$target_organ" ]]; then
-        candidates+=("${target_organ}/packers")
-    fi
-
-    # 2. custom_target + main_repository
-    echo "--[Step 2] - Pool Condition 2"
-    if [[ -n "$custom_organ" && -n "$target_repos" ]]; then
-        candidates+=("${custom_organ}/${target_repos}")
-    fi
-
-    if [[ -n "$custom_organ" ]]; then
-        candidates+=("${custom_organ}/${custom_organ}.github.io")
-    fi
-
-    if [[ -n "$custom_organ" ]]; then
-        candidates+=("${custom_organ}/packers")
-    fi
-
-    # 3. current organization/user + main_repository
-    echo "--[Step 3] - Pool Condition 3"
-    if [[ -n "$owners_repos" && -n "$target_repos" ]]; then
-        candidates+=("${owners_repos}/${target_repos}")
-    fi
-
-    if [[ -n "$owners_repos" ]]; then
-        candidates+=("${owners_repos}/${owners_repos}.github.io")
-    fi
-
-    if [[ -n "$owners_repos" ]]; then
-        candidates+=("${owners_repos}/packers")
-    fi
-
-    echo "--[Step 4] - Validation Pool Resource"
-    for search_paths in "${candidates[@]}"; do
-
-        echo "Testing candidate repository: https://api.github.com/repos/${search_paths}/contents/${target_finds}"
-        distro_packs=$(curl -s -o /dev/null -w "%{http_code}" \
-            -H "Accept: application/vnd.github+json" \
-            ${github_token:+-H "Authorization: Bearer ${github_token}"} \
-            "https://api.github.com/repos/${search_paths}/contents/${target_finds}")
-
-        if [[ "$distro_packs" -eq 200 ]]; then
-            target_paths="$search_paths"
-            echo "Found target file at: https://api.github.com/repos/${search_paths}/contents/${target_finds}"
-            break
-        fi
-    done
-
-    if [[ -z "$target_paths" ]]; then
-        echo "--[Step 5] - Sending Error Notification"
-        local fail_actor="${owners_repos:-${custom_organ:-${target_organ:-unknown}}}"
-        local fail_title="${fail_actor} SOURCE BUILD FAILED"
-        local list_pools="${candidates[*]:-none}"
-        local fail_body
-
-        fail_body=$(printf '%s\n\nTarget file (%s) was not found in any candidate repository.\nChecked candidates: %s\nWorkflow: %s (#%s)' \
-            "$fail_title" \
-            "$distro_files" \
-            "$list_pools" \
-            "${GITHUB_WORKFLOW:-Update Repository Sources}" \
-            "${GITHUB_RUN_NUMBER:-0}")
-
-        echo "::error::${fail_title}: ${distro_files} not found in any candidate repository." >&2
-
-        if declare -F send_telegram_nofitication >/dev/null 2>&1; then
-            send_telegram_nofitication "$fail_body" || true
-        fi
-
-        return 1
-    fi
-
-    echo "--[Step 5] - Fetching Distro Package List"
-    distro_items=$(curl -fsSL \
-        -H "Accept: application/vnd.github.raw+json" \
-        ${github_token:+-H "Authorization: Bearer ${github_token}"} \
-        "https://api.github.com/repos/${target_paths}/contents/${target_finds}")
-
-    if [[ -z "${distro_items//[[:space:]]/}" ]]; then
-        echo "::error::Target file (${distro_files}) in ${target_paths} is empty." >&2
-        return 1
-    fi
-
-    echo "--[Step 6] - Distro Environment Registration"
-    echo "Distro Dirs: $target_paths"
-    echo "Distro Pack:"
-    printf '%s\n' "$distro_items"
-
-    verapol_source_repolinux_baseed "$target_paths" "$distro_items"
-    verapol_source_archlinux_checks "$target_paths"
-}
-
-
-
 ## ARCHLINUX DATABASE
 
 verapol_source_archlinux_corest() {
 
     local target_path="$1"
-    local refine_pack="$2"
-    local architechtu="${ARCHIE_MODEL:-${ARCH_ARCH:-x86_64}}"
+    local filter_pack="$2"
+    local architechtu="${ARCHIE_MODEL:-x86_64}"
     local commit_nows="${COMMIT_REPOS:-true}"
-    local github_keys="${GITHUB_KEYS:-${GITHUB_TOKEN:-}}"
+    local github_keys="${GITHUB_TOKEN:-}"
     local author_name="${AUTHOR_USERS:-almuhdilkarim}"
     local author_mail="${AUTHOR_MAILS:-null@yuros.org}"
+    local target_organ="${TARGET_ORGAN:-}"
     local source_path=""
     local target_repo=""
     local hooker_rels=""
     local temp_folder=""
     local source_file=""
     local target_file=""
-    local refine_list=""
+    local filter_list=""
     local remove_list=""
     local db_packages=""
     local mirror_urls=""
@@ -162,18 +45,10 @@ verapol_source_archlinux_corest() {
     )
     local -a remove_pkgs=()
 
-    # Override the default mirror list when ARCH_MIRRORS is provided
-    if [[ -n "${ARCH_MIRRORS:-}" ]]; then
-        read -r -a mirrors <<< "$ARCH_MIRRORS"
-    fi
-
-    # Determine the target GitHub Pages repository from explicit config or distro context
-    if [[ -n "${PAGES_REPO:-}" ]]; then
-        target_repo="$PAGES_REPO"
+    if [[ -n "$target_organ" ]]; then
+        target_repo="${target_organ}/${target_organ}.github.io"
     elif [[ "$target_path" == *.github.io ]]; then
         target_repo="$target_path"
-    elif [[ -n "${TARGET_ORGAN:-}" ]]; then
-        target_repo="${TARGET_ORGAN}/${TARGET_ORGAN}.github.io"
     elif [[ -n "$target_path" ]]; then
         source_path="${target_path%%/*}"
         target_repo="${source_path}/${source_path}.github.io"
@@ -186,14 +61,12 @@ verapol_source_archlinux_corest() {
 
     hooker_rels="hooker/${architechtu}"
 
-    # Create an isolated temporary workspace and define working file paths
     temp_folder="$(mktemp -d)"
     source_file="${temp_folder}/core.db.tar.gz"
     target_file="${temp_folder}/corest.db.tar.gz"
-    refine_list="${temp_folder}/refine.list"
+    filter_list="${temp_folder}/filters.list"
     remove_list="${temp_folder}/remove.list"
 
-    # Download core.db across configured mirrors until one succeeds
     echo "--[corest Step 1] - Downloading core.db (${architechtu})"
     for source_path in "${mirrors[@]}"; do
         source_path="${source_path%/}"
@@ -219,16 +92,15 @@ verapol_source_archlinux_corest() {
 
     cp -f "$source_file" "$target_file"
 
-    # Parse refine_pack entries and remove matching packages from the database archive
-    printf '%s\n' "$refine_pack" \
+    printf '%s\n' "$filter_pack" \
         | tr -d '\r' \
         | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-        | grep -v '^$' \
-        | LC_ALL=C sort -u > "$refine_list"
+        | (grep -v '^$' || true) \
+        | LC_ALL=C sort -u > "$filter_list"
 
     db_packages="$(tar -ztf "$source_file" | sed 's|/.*||' | sed -E 's/-[^-]+-[^-]+$//' | LC_ALL=C sort -u)"
-    if [[ -s "$refine_list" ]]; then
-        comm -12 <(printf '%s\n' "$db_packages") "$refine_list" > "$remove_list"
+    if [[ -s "$filter_list" ]]; then
+        comm -12 <(printf '%s\n' "$db_packages") "$filter_list" > "$remove_list"
         mapfile -t remove_pkgs < "$remove_list"
     fi
 
@@ -236,20 +108,19 @@ verapol_source_archlinux_corest() {
         echo "Removing ${#remove_pkgs[@]} package(s) from corest.db (${architechtu})..."
         repo-remove -q "$target_file" "${remove_pkgs[@]}"
     else
-        echo "No matching packages in refine_pack found in core.db (${architechtu})."
+        echo "No matching packages in filters.txt found in core.db (${architechtu})."
     fi
 
-    # Create the corest.db symlink and publish updated files to hooker/<arch>/
     ln -sf "corest.db.tar.gz" "${temp_folder}/corest.db"
 
     if [[ "$commit_nows" != "true" ]]; then
-        echo "Skipping commit and push because commit_nows/COMMIT_REPOS is '${commit_nows}'."
+        echo "Skipping commit and push because COMMIT_REPOS is '${commit_nows}'."
         rm -rf "$temp_folder"
         return 0
     fi
 
     if [[ -z "$github_keys" ]]; then
-        echo "::error::GitHub token is empty; failed to push corest.db (${architechtu}) to ${target_repo}." >&2
+        echo "::error::GITHUB_TOKEN is empty; failed to push corest.db (${architechtu}) to ${target_repo}." >&2
         rm -rf "$temp_folder"
         return 1
     fi
@@ -257,7 +128,6 @@ verapol_source_archlinux_corest() {
     echo "--[corest Step 3] - Pushing corest.db to ${target_repo}/${hooker_rels}/"
     git clone --depth=1 "https://x-access-token:${github_keys}@github.com/${target_repo}.git" "${temp_folder}/repo"
 
-    # Ensure hooker and target architecture directories exist before copying artifacts
     mkdir -p "${temp_folder}/repo/${hooker_rels}"
     cp -f "$target_file" "${temp_folder}/repo/${hooker_rels}/corest.db.tar.gz"
     cp -P "${temp_folder}/corest.db" "${temp_folder}/repo/${hooker_rels}/corest.db"
@@ -268,7 +138,6 @@ verapol_source_archlinux_corest() {
         git config user.email "$author_mail"
         git add "${hooker_rels}/corest.db" "${hooker_rels}/corest.db.tar.gz"
 
-        # Only commit and push when staged changes exist
         if git diff --cached --quiet; then
             echo "No changes detected in ${hooker_rels}/corest.db on ${target_repo}."
         else
@@ -278,7 +147,6 @@ verapol_source_archlinux_corest() {
         fi
     )
 
-    # Remove temporary workspace before exiting
     rm -rf "$temp_folder"
 }
 
@@ -286,19 +154,20 @@ verapol_source_archlinux_corest() {
 verapol_source_archlinux_auxile() {
 
     local target_path="$1"
-    local refine_pack="$2"
-    local architechtu="${ARCHIE_MODEL:-${ARCH_ARCH:-x86_64}}"
+    local filter_pack="$2"
+    local architechtu="${ARCHIE_MODEL:-x86_64}"
     local commit_nows="${COMMIT_REPOS:-true}"
-    local github_keys="${GITHUB_KEYS:-${GITHUB_TOKEN:-}}"
+    local github_keys="${GITHUB_TOKEN:-}"
     local author_name="${AUTHOR_USERS:-almuhdilkarim}"
     local author_mail="${AUTHOR_MAILS:-null@yuros.org}"
+    local target_organ="${TARGET_ORGAN:-}"
     local source_path=""
     local target_repo=""
     local hooker_rels=""
     local temp_folder=""
     local source_file=""
     local target_file=""
-    local refine_list=""
+    local filter_list=""
     local remove_list=""
     local db_packages=""
     local mirror_urls=""
@@ -310,18 +179,10 @@ verapol_source_archlinux_auxile() {
     )
     local -a remove_pkgs=()
 
-    # Override the default mirror list when ARCH_MIRRORS is provided
-    if [[ -n "${ARCH_MIRRORS:-}" ]]; then
-        read -r -a mirrors <<< "$ARCH_MIRRORS"
-    fi
-
-    # Determine the target GitHub Pages repository from explicit config or distro context
-    if [[ -n "${PAGES_REPO:-}" ]]; then
-        target_repo="$PAGES_REPO"
+    if [[ -n "$target_organ" ]]; then
+        target_repo="${target_organ}/${target_organ}.github.io"
     elif [[ "$target_path" == *.github.io ]]; then
         target_repo="$target_path"
-    elif [[ -n "${TARGET_ORGAN:-}" ]]; then
-        target_repo="${TARGET_ORGAN}/${TARGET_ORGAN}.github.io"
     elif [[ -n "$target_path" ]]; then
         source_path="${target_path%%/*}"
         target_repo="${source_path}/${source_path}.github.io"
@@ -334,14 +195,12 @@ verapol_source_archlinux_auxile() {
 
     hooker_rels="hooker/${architechtu}"
 
-    # Create an isolated temporary workspace and define working file paths
     temp_folder="$(mktemp -d)"
     source_file="${temp_folder}/extra.db.tar.gz"
     target_file="${temp_folder}/auxile.db.tar.gz"
-    refine_list="${temp_folder}/refine.list"
+    filter_list="${temp_folder}/filters.list"
     remove_list="${temp_folder}/remove.list"
 
-    # Download extra.db across configured mirrors until one succeeds
     echo "--[auxile Step 1] - Downloading extra.db (${architechtu})"
     for source_path in "${mirrors[@]}"; do
         source_path="${source_path%/}"
@@ -367,16 +226,15 @@ verapol_source_archlinux_auxile() {
 
     cp -f "$source_file" "$target_file"
 
-    # Parse refine_pack entries and remove matching packages from the database archive
-    printf '%s\n' "$refine_pack" \
+    printf '%s\n' "$filter_pack" \
         | tr -d '\r' \
         | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-        | grep -v '^$' \
-        | LC_ALL=C sort -u > "$refine_list"
+        | (grep -v '^$' || true) \
+        | LC_ALL=C sort -u > "$filter_list"
 
     db_packages="$(tar -ztf "$source_file" | sed 's|/.*||' | sed -E 's/-[^-]+-[^-]+$//' | LC_ALL=C sort -u)"
-    if [[ -s "$refine_list" ]]; then
-        comm -12 <(printf '%s\n' "$db_packages") "$refine_list" > "$remove_list"
+    if [[ -s "$filter_list" ]]; then
+        comm -12 <(printf '%s\n' "$db_packages") "$filter_list" > "$remove_list"
         mapfile -t remove_pkgs < "$remove_list"
     fi
 
@@ -384,20 +242,19 @@ verapol_source_archlinux_auxile() {
         echo "Removing ${#remove_pkgs[@]} package(s) from auxile.db (${architechtu})..."
         repo-remove -q "$target_file" "${remove_pkgs[@]}"
     else
-        echo "No matching packages in refine_pack found in extra.db (${architechtu})."
+        echo "No matching packages in filters.txt found in extra.db (${architechtu})."
     fi
 
-    # Create the auxile.db symlink and publish updated files to hooker/<arch>/
     ln -sf "auxile.db.tar.gz" "${temp_folder}/auxile.db"
 
     if [[ "$commit_nows" != "true" ]]; then
-        echo "Skipping commit and push because commit_nows/COMMIT_REPOS is '${commit_nows}'."
+        echo "Skipping commit and push because COMMIT_REPOS is '${commit_nows}'."
         rm -rf "$temp_folder"
         return 0
     fi
 
     if [[ -z "$github_keys" ]]; then
-        echo "::error::GitHub token is empty; failed to push auxile.db (${architechtu}) to ${target_repo}." >&2
+        echo "::error::GITHUB_TOKEN is empty; failed to push auxile.db (${architechtu}) to ${target_repo}." >&2
         rm -rf "$temp_folder"
         return 1
     fi
@@ -405,7 +262,6 @@ verapol_source_archlinux_auxile() {
     echo "--[auxile Step 3] - Pushing auxile.db to ${target_repo}/${hooker_rels}/"
     git clone --depth=1 "https://x-access-token:${github_keys}@github.com/${target_repo}.git" "${temp_folder}/repo"
 
-    # Ensure hooker and target architecture directories exist before copying artifacts
     mkdir -p "${temp_folder}/repo/${hooker_rels}"
     cp -f "$target_file" "${temp_folder}/repo/${hooker_rels}/auxile.db.tar.gz"
     cp -P "${temp_folder}/auxile.db" "${temp_folder}/repo/${hooker_rels}/auxile.db"
@@ -416,7 +272,6 @@ verapol_source_archlinux_auxile() {
         git config user.email "$author_mail"
         git add "${hooker_rels}/auxile.db" "${hooker_rels}/auxile.db.tar.gz"
 
-        # Only commit and push when staged changes exist
         if git diff --cached --quiet; then
             echo "No changes detected in ${hooker_rels}/auxile.db on ${target_repo}."
         else
@@ -426,78 +281,154 @@ verapol_source_archlinux_auxile() {
         fi
     )
 
-    # Remove temporary workspace before exiting
     rm -rf "$temp_folder"
 }
 
 
-verapol_source_databases_checks() {
+verapol_source_archlinux_system() {
+
+    local target_path="$1"
+    local architechtu="${ARCHIE_MODEL:-x86_64}"
+    local commit_nows="${COMMIT_REPOS:-true}"
+    local github_keys="${GITHUB_TOKEN:-}"
+    local author_name="${AUTHOR_USERS:-almuhdilkarim}"
+    local author_mail="${AUTHOR_MAILS:-null@yuros.org}"
+    local target_organ="${TARGET_ORGAN:-}"
+    local source_path=""
+    local target_repo=""
+    local hooker_rels=""
+    local temp_folder=""
+    local target_file=""
+
+    if [[ -n "$target_organ" ]]; then
+        target_repo="${target_organ}/${target_organ}.github.io"
+    elif [[ "$target_path" == *.github.io ]]; then
+        target_repo="$target_path"
+    elif [[ -n "$target_path" ]]; then
+        source_path="${target_path%%/*}"
+        target_repo="${source_path}/${source_path}.github.io"
+    fi
+
+    if [[ -z "$target_repo" ]]; then
+        echo "::error::Target GitHub Pages repository could not be determined for system (${architechtu})." >&2
+        return 1
+    fi
+
+    hooker_rels="hooker/${architechtu}"
+
+    temp_folder="$(mktemp -d)"
+    target_file="${temp_folder}/system.db.tar.gz"
+
+    echo "--[system Step 1] - Creating empty system.db (${architechtu})"
+    tar -czf "$target_file" -T /dev/null
+    ln -sf "system.db.tar.gz" "${temp_folder}/system.db"
+
+    if [[ "$commit_nows" != "true" ]]; then
+        echo "Skipping commit and push because COMMIT_REPOS is '${commit_nows}'."
+        rm -rf "$temp_folder"
+        return 0
+    fi
+
+    if [[ -z "$github_keys" ]]; then
+        echo "::error::GITHUB_TOKEN is empty; failed to push system.db (${architechtu}) to ${target_repo}." >&2
+        rm -rf "$temp_folder"
+        return 1
+    fi
+
+    echo "--[system Step 2] - Pushing system.db to ${target_repo}/${hooker_rels}/"
+    git clone --depth=1 "https://x-access-token:${github_keys}@github.com/${target_repo}.git" "${temp_folder}/repo"
+
+    mkdir -p "${temp_folder}/repo/${hooker_rels}"
+    cp -f "$target_file" "${temp_folder}/repo/${hooker_rels}/system.db.tar.gz"
+    cp -P "${temp_folder}/system.db" "${temp_folder}/repo/${hooker_rels}/system.db"
+
+    (
+        cd "${temp_folder}/repo"
+        git config user.name "$author_name"
+        git config user.email "$author_mail"
+        git add "${hooker_rels}/system.db" "${hooker_rels}/system.db.tar.gz"
+
+        if git diff --cached --quiet; then
+            echo "No changes detected in ${hooker_rels}/system.db on ${target_repo}."
+        else
+            git commit -m "chore(hooker/${architechtu}): initialize empty system.db"
+            git push origin HEAD
+            echo "Published system.db to ${target_repo}/${hooker_rels}/."
+        fi
+    )
+
+    rm -rf "$temp_folder"
+}
+
+
+verapol_source_databases_builds() {
 
     local fallback_repo="${1:-}"
-    local -a candidates=()
     local target_organ="${TARGET_ORGAN:-}"
-    local custom_organ="${CUSTOM_ORGAN:-}"
-    local target_repos="${TARGET_REPOS:-}"
-    local owners_repos="${OWNERS_REPOS:-}"
+    local target_repos="${TARGET_REPOS:-source}"
     local github_token="${GITHUB_TOKEN:-}"
-    local distro_files="${target_repos}/refine.txt"
-    local target_finds="${distro_files#/}"
+    local clean_repos="${target_repos#/}"
+    clean_repos="${clean_repos%/}"
+    if [[ -z "$clean_repos" ]]; then
+        clean_repos="source"
+    fi
+
+    local based_file="${clean_repos}/based.txt"
+    local filter_file="${clean_repos}/filters.txt"
     local search_paths=""
-    local distro_packs=""
+    local http_code=""
     local target_paths=""
-    local refine_items=""
+    local based_items=""
+    local filter_items=""
+    local -a candidates=()
+    local -a auth_args=()
 
-    # 1. distros_target + main_repository
-    echo "--[Step 1] - Pool Condition 1"
-    if [[ -n "$target_organ" && -n "$target_repos" ]]; then
-        candidates+=("${target_organ}/${target_repos}")
+    if [[ -n "$github_token" ]]; then
+        auth_args=(-H "Authorization: Bearer ${github_token}")
     fi
 
+    echo "--[Step 1] - Pool Condition"
     if [[ -n "$target_organ" ]]; then
+        candidates+=("${target_organ}/${clean_repos}")
         candidates+=("${target_organ}/${target_organ}.github.io")
-    fi
-
-    if [[ -n "$target_organ" ]]; then
         candidates+=("${target_organ}/packers")
     fi
 
-
-    echo "--[Step 4] - Validation Pool Resource"
+    echo "--[Step 2] - Validation Pool Resource"
     for search_paths in "${candidates[@]}"; do
-
-        echo "Testing candidate repository: https://api.github.com/repos/${search_paths}/contents/${target_finds}"
-        distro_packs=$(curl -s -o /dev/null -w "%{http_code}" \
+        echo "Testing candidate repository: https://api.github.com/repos/${search_paths}/contents/${based_file}"
+        http_code=$(curl -s -o /dev/null -w "%{http_code}" \
             -H "Accept: application/vnd.github+json" \
-            ${github_token:+-H "Authorization: Bearer ${github_token}"} \
-            "https://api.github.com/repos/${search_paths}/contents/${target_finds}")
+            "${auth_args[@]}" \
+            "https://api.github.com/repos/${search_paths}/contents/${based_file}")
 
-        if [[ "$distro_packs" -eq 200 ]]; then
+        if [[ "$http_code" -eq 200 ]]; then
             target_paths="$search_paths"
-            echo "Found target file at: https://api.github.com/repos/${search_paths}/contents/${target_finds}"
+            echo "Found target file at: https://api.github.com/repos/${search_paths}/contents/${based_file}"
             break
         fi
     done
 
     if [[ -z "$target_paths" && -n "$fallback_repo" ]]; then
         target_paths="$fallback_repo"
-        echo "Using fallback repository for refine.txt: ${target_paths}"
+        echo "Using fallback repository: ${target_paths}"
     fi
 
     if [[ -z "$target_paths" ]]; then
-        echo "--[Step 5] - Sending Error Notification"
-        local fail_actor="${owners_repos:-${custom_organ:-${target_organ:-unknown}}}"
+        echo "--[Step 3] - Sending Error Notification"
+        local fail_actor="${target_organ:-unknown}"
         local fail_title="${fail_actor} SOURCE BUILD FAILED"
         local list_pools="${candidates[*]:-none}"
         local fail_body
 
         fail_body=$(printf '%s\n\nTarget file (%s) was not found in any candidate repository.\nChecked candidates: %s\nWorkflow: %s (#%s)' \
             "$fail_title" \
-            "$distro_files" \
+            "$based_file" \
             "$list_pools" \
-            "${GITHUB_WORKFLOW:-Update Repository Sources}" \
+            "${GITHUB_WORKFLOW:-Update Repository Database}" \
             "${GITHUB_RUN_NUMBER:-0}")
 
-        echo "::error::${fail_title}: ${distro_files} not found in any candidate repository." >&2
+        echo "::error::${fail_title}: ${based_file} not found in any candidate repository." >&2
 
         if declare -F send_telegram_nofitication >/dev/null 2>&1; then
             send_telegram_nofitication "$fail_body" || true
@@ -506,23 +437,32 @@ verapol_source_databases_checks() {
         return 1
     fi
 
-    echo "--[Step 5] - Fetching Refine Package List"
-    refine_items=$(curl -fsSL \
+    echo "--[Step 4] - Fetching Based & Filters Package Lists"
+    based_items=$(curl -fsSL \
         -H "Accept: application/vnd.github.raw+json" \
-        ${github_token:+-H "Authorization: Bearer ${github_token}"} \
-        "https://api.github.com/repos/${target_paths}/contents/${target_finds}" 2>/dev/null || true)
+        "${auth_args[@]}" \
+        "https://api.github.com/repos/${target_paths}/contents/${based_file}")
 
-    if [[ -z "${refine_items//[[:space:]]/}" ]]; then
-        echo "::warning::Target file (${distro_files}) in ${target_paths} is empty or not found; continuing with empty filter list." >&2
-        refine_items=""
+    if [[ -z "${based_items//[[:space:]]/}" ]]; then
+        echo "::error::Target file (${based_file}) in ${target_paths} is empty." >&2
+        return 1
     fi
 
-    echo "--[Step 6] - Refine Environment Registration"
-    echo "--[Step 6] - Refine Environment Validation"
-    echo "Distro Dirs: $target_paths"
-    echo "Distro Pack:"
-    printf '%s\n' "$refine_items"
+    filter_items=$(curl -fsSL \
+        -H "Accept: application/vnd.github.raw+json" \
+        "${auth_args[@]}" \
+        "https://api.github.com/repos/${target_paths}/contents/${filter_file}" 2>/dev/null || true)
 
-    verapol_source_archlinux_corest "$target_paths" "$refine_items"
-    verapol_source_archlinux_auxile "$target_paths" "$refine_items"
+    if [[ -z "${filter_items//[[:space:]]/}" ]]; then
+        echo "::warning::Filter file (${filter_file}) in ${target_paths} is empty or not found; continuing with empty filter list." >&2
+        filter_items=""
+    fi
+
+    echo "--[Step 5] - Database Environment Registration"
+    echo "Target Repo: $target_paths"
+
+    verapol_source_repolinux_baseed "$target_paths" "$based_items"
+    verapol_source_archlinux_corest "$target_paths" "$filter_items"
+    verapol_source_archlinux_auxile "$target_paths" "$filter_items"
+    verapol_source_archlinux_system "$target_paths"
 }
