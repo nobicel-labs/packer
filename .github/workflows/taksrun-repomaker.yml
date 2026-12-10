@@ -234,7 +234,7 @@ jobs:
           gh workflow run taskrun-cooldowns.yml \
             --repo "${GITHUB_REPOSITORY}" \
             -f workflow_file="${FLOW_RUNNERS##*/}" \
-            -f wait_minutes="5" \
+            -f wait_minutes="1" \
             -f ref="${GITHUB_REF_NAME}" \
             -f inputs_json="$PAYLOAD_JSON" \
             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"
