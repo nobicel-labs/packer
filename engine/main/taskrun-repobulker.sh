@@ -147,8 +147,8 @@ verapol_source_repo_skip_run() {
 
     if [[ "$checks_num_v" -ge "$limits_num_v" ]]; then
         _verapol_write_out_line_data "skip_build" "true"
-        _verapol_write_out_line_data "pack_build" ""
-        _verapol_write_out_line_data "repo_build" ""
+        _verapol_write_out_line_data "pack_build" "ready"
+        _verapol_write_out_line_data "repo_build" "ready"
         _verapol_write_out_line_data "repo_count" "0"
         return 0
     fi
@@ -166,7 +166,7 @@ verapol_source_repo_pack_run() {
     local body_payload=""
     local clean_list_v=""
     local item_total_n=0
-    local csv_line_str=""
+    local csv_line_str="file:${BASED_TARGET}"
 
     mkdir -p "$STATE_FOLDER"
 
@@ -185,11 +185,10 @@ verapol_source_repo_pack_run() {
 
     if [[ -n "$clean_list_v" ]]; then
         item_total_n=$(printf '%s\n' "$clean_list_v" | wc -l)
-        csv_line_str=$(printf '%s\n' "$clean_list_v" | paste -sd ',' -)
     fi
 
     _verapol_write_out_line_data "pack_build" "$csv_line_str"
-    printf '%s\n' "$clean_list_v"
+    printf '%s\n' "$item_total_n"
 }
 
 verapol_source_repo_pool_run() {
@@ -202,7 +201,7 @@ verapol_source_repo_pool_run() {
     local body_payload=""
     local clean_list_v=""
     local item_total_n=0
-    local csv_line_str=""
+    local csv_line_str="file:${POOLS_TARGET}"
 
     mkdir -p "$STATE_FOLDER"
 
@@ -221,12 +220,11 @@ verapol_source_repo_pool_run() {
 
     if [[ -n "$clean_list_v" ]]; then
         item_total_n=$(printf '%s\n' "$clean_list_v" | wc -l)
-        csv_line_str=$(printf '%s\n' "$clean_list_v" | paste -sd ',' -)
     fi
 
     _verapol_write_out_line_data "repo_build" "$csv_line_str"
     _verapol_write_out_line_data "repo_count" "$item_total_n"
-    printf '%s\n' "$clean_list_v"
+    printf '%s\n' "$item_total_n"
 }
 
 verapol_source_repo_exec_run() {
