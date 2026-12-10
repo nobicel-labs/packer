@@ -357,7 +357,7 @@ _verapol_repository_creator_make() {
     git -C "$repo_dir_path" commit -m "chore(${pkg_name_vals}): initialize packer repository"
     git -C "$repo_dir_path" fsck --no-dangling
 
-    # step 5: Create remote repository on target organization and push branch main
+    # Step 5: Create remote repository on target organization and push branch main
     echo "[STEP 5] Ensuring remote repository ${full_repo_str} exists and pushing main..."
     if [[ -n "$github_tkn_id" ]] && command -v gh >/dev/null 2>&1; then
         if ! gh repo view "$full_repo_str" >/dev/null 2>&1; then
@@ -365,9 +365,10 @@ _verapol_repository_creator_make() {
             gh repo create "$full_repo_str" --public
         fi
 
-        echo "[STEP 5.1] Configuring remote origin and pushing to ${full_repo_str}..."
+        echo "[STEP 5.1] Configuring remote origin and force-pushing main to ${full_repo_str}..."
+        git -C "$repo_dir_path" remote remove origin >/dev/null 2>&1 || true
         git -C "$repo_dir_path" remote add origin "https://x-access-token:${github_tkn_id}@github.com/${full_repo_str}.git"
-        git -C "$repo_dir_path" push -u origin main
+        git -C "$repo_dir_path" push --force -u origin main
     else
         echo "[WARN] GITHUB_TOKEN or gh CLI not available. Skipping remote creation and push."
     fi
@@ -387,6 +388,7 @@ verapol_repository_creator_proc() {
     _verapol_repository_creator_link
     _verapol_repository_creator_subs
 }
+
 
 verapol_repository_creator_stat() {
     local checkstatuse=""
