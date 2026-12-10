@@ -324,10 +324,48 @@ _verapol_repository_readme_pack() {
         sign_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --sig-date || true)"
     fi
 
+    ## get owner contributor
     main_info_v="$({
-        gh api "/orgs/${TARGET_ORGAN}/members?role=admin" --paginate --jq '.[].login' 2>/dev/null || true
-        gh api "/repos/${TARGET_ORGAN}/${PACKAG_NAMES}/contributors" --paginate --jq '.[].login' 2>/dev/null || true
-    } | awk 'NF' | sort -u | paste -sd ', ' -)"
+        declare -A seen_logins=()
+        declare -A name_cache=()
+
+        resolve_display_name() {
+            local login_val="$1"
+            if [[ -n "${name_cache[$login_val]+x}" ]]; then
+                printf '%s\n' "${name_cache[$login_val]}"
+                return 0
+            fi
+
+            local full_name=""
+            full_name="$(gh api "/users/${login_val}" --jq '.name // empty' 2>/dev/null || true)"
+            full_name="$(printf '%s' "$full_name" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+
+            if [[ -z "$full_name" ]]; then
+                full_name="$login_val"
+            fi
+
+            name_cache["$login_val"]="$full_name"
+            printf '%s\n' "$full_name"
+        }
+
+        # 1. Owner (organization admins) di depan
+        while IFS= read -r owner_login; do
+            [[ -z "$owner_login" ]] && continue
+            if [[ -z "${seen_logins[$owner_login]+x}" ]]; then
+                seen_logins["$owner_login"]=1
+                resolve_display_name "$owner_login"
+            fi
+        done < <(gh api "/orgs/${TARGET_ORGAN}/members?role=admin" --paginate --jq '.[].login' 2>/dev/null || true)
+
+        # 2. Contributor repository setelah owner
+        while IFS= read -r contrib_login; do
+            [[ -z "$contrib_login" ]] && continue
+            if [[ -z "${seen_logins[$contrib_login]+x}" ]]; then
+                seen_logins["$contrib_login"]=1
+                resolve_display_name "$contrib_login"
+            fi
+        done < <(gh api "/repos/${TARGET_ORGAN}/${PACKAG_NAMES}/contributors" --paginate --jq '.[].login' 2>/dev/null || true)
+    } | awk 'NF' | paste -sd ', ' -)"
 
     # Log extracted values for debugging
     echo "[STEP] Parsed values -> ARCH='${arch_info_v}', REPO='${repo_info_v}', UPST='${upst_info_v}', LICE='${lice_info_v}', MAIN='${main_info_v}'"
