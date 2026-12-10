@@ -4,6 +4,7 @@
 
 
 _verapol_repository_readme_lead() {
+
     local package_names="${PACKAG_NAMES:-}"
     local archie_models="${ARCHIE_MODEL:-x86_64}"
     local parser_script="${PARSER_SCRIPT-engine/help}/parsing-pkginfos.py"
@@ -84,16 +85,17 @@ _verapol_repository_readme_desc() {
 
     # Step 3: Extract description from HTML using external Python parser
     echo "[STEP 3] Extracting description via ${parser_script} --desc..."
-    raw_desc_s="$(printf '%s\n' "$raw_page_html" | python3 "$parser_script" --desc || true)"
-    if [[ -z "$raw_desc_s" ]]; then
+    lead_titles="$(printf '%s\n' "$raw_page_html" | python3 "$parser_script" --desc || true)"
+    if [[ -z "$lead_titles" ]]; then
         echo "[WARN] Description not found in page_data. Skipping description update."
         return 0
     fi
-    echo "[INFO] raw_desc_s=${raw_desc_s}"
+    echo "[INFO] lead_titles=${lead_titles}"
 
     # Replace [PACKAGE_DESCRIPTOR] placeholder if present, otherwise prepend or update top heading
     echo "[STEP] Updating README title in ${readme_stages}..."
     local updated_tmp_s="${readme_stages}.tmp"
+
     if grep -q '\[PACKAGE_DESCRIPTOR\]' "$readme_stages"; then
         sed "s/\[PACKAGE_DESCRIPTOR\]/${lead_titles}/g" "$readme_stages" > "$updated_tmp_s"
     elif [[ ! -s "$readme_stages" ]]; then
