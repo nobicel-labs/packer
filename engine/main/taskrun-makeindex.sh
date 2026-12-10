@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
-# Build Arch Linux repository package lists and commit source files
+# Builds Arch Linux repository package lists and commit source files
 
 set -euo pipefail
 
