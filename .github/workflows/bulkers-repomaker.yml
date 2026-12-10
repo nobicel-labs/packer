@@ -1,4 +1,4 @@
-name: Bulkers Create Repository
+name: Bulkers Repository Makers
 
 on:
   workflow_dispatch:

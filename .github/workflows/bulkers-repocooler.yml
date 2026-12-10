@@ -1,4 +1,4 @@
-name: Bukjer Repository Cooler
+name: Bulkers Repository Cooler
 
 on:
   workflow_dispatch:
