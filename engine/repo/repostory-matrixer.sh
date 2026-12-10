@@ -7,10 +7,10 @@ set -euo pipefail
 _verapol_emit_matrix_out_data_() {
     local out_key_name="$1"
     local out_val_data="${2:-}"
-    out_val_data="${out_val_data//$''/}"
+    out_val_data="${out_val_data//$'
+'/}"
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-        printf '%s=%s
-' "$out_key_name" "$out_val_data" >> "$GITHUB_OUTPUT"
+        printf '%s=%s\n' "$out_key_name" "$out_val_data" >> "$GITHUB_OUTPUT"
     fi
 }
 
@@ -135,28 +135,27 @@ verapol_matrix_repo_slice_run1() {
     done
 
     for (( item_idx_num = 0; item_idx_num < ${#slice_arr_ls[@]}; item_idx_num++ )); do
-        part_item_nm="${slice_arr_ls[$item_idx_num]//"/\"}"
+        part_item_nm="${slice_arr_ls[$item_idx_num]//\"/\\\"}"
         if [[ "$item_idx_num" -gt 0 ]]; then
             json_list_v1+=","
         fi
-        json_list_v1+=""${part_item_nm}""
+        json_list_v1+="\"${part_item_nm}\""
     done
     json_list_v1+="]"
 
     for (( item_idx_num = 0; item_idx_num < ${#comp_arr_ls1[@]}; item_idx_num++ )); do
-        part_item_nm="${comp_arr_ls1[$item_idx_num]//"/\"}"
+        part_item_nm="${comp_arr_ls1[$item_idx_num]//\"/\\\"}"
         if [[ "$item_idx_num" -gt 0 ]]; then
             json_comp_v1+=","
         fi
-        json_comp_v1+=""${part_item_nm}""
+        json_comp_v1+="\"${part_item_nm}\""
     done
     json_comp_v1+="]"
 
     _verapol_emit_matrix_out_data_ "matrix_items" "$json_list_v1"
     _verapol_emit_matrix_out_data_ "compile_items" "$json_comp_v1"
     _verapol_emit_matrix_out_data_ "matrix_limit" "$max_runs_nv1"
-    printf '%s
-' "$json_list_v1"
+    printf '%s\n' "$json_list_v1"
 }
 
 verapol_matrix_repo_build_run1() {
