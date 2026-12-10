@@ -7,13 +7,11 @@ set -euo pipefail
 _verapol_registers_github_vars() {
     local out_key_name="$1"
     local out_val_data="${2:-}"
-    out_val_data="${out_val_data//$''/}"
-    out_val_data="${out_val_data//$'
-'/}"
+    out_val_data="${out_val_data//$'\r'/}"
+    out_val_data="${out_val_data//$'\n'/}"
 
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-        printf '%s=%s
-' "$out_key_name" "$out_val_data" >> "$GITHUB_OUTPUT"
+        printf '%s=%s\n' "$out_key_name" "$out_val_data" >> "$GITHUB_OUTPUT"
     fi
 }
 
@@ -96,11 +94,11 @@ _verapol_encode_json_array() {
     local json_out_str="["
 
     for (( idx_pos_num = 0; idx_pos_num < ${#src_arr_ref[@]}; idx_pos_num++ )); do
-        esc_item_str="${src_arr_ref[$idx_pos_num]//"/\"}"
+        esc_item_str="${src_arr_ref[$idx_pos_num]//\"/\\\"}"
         if [[ "$idx_pos_num" -gt 0 ]]; then
             json_out_str+=","
         fi
-        json_out_str+=""${esc_item_str}""
+        json_out_str+="\"${esc_item_str}\""
     done
 
     json_out_str+="]"
@@ -174,8 +172,7 @@ verapol_matrix_repo_slice_proc() {
     _verapol_registers_github_vars "repo_lists" "$json_list_v1"
     _verapol_registers_github_vars "pack_lists" "$json_comp_v1"
     _verapol_registers_github_vars "runs_limit" "$max_runs_nv1"
-    printf '%s
-' "$json_list_v1"
+    printf '%s\n' "$json_list_v1"
 }
 
 verapol_matrix_repository_init() {
