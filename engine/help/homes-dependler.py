@@ -4,120 +4,161 @@
 
 import argparse
 import html
-from html.parser import HTMLParser
 import re
 import sys
 
+_VOID_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img",
+    "input", "link", "meta", "param", "source", "track", "wbr",
+}
 
-class _ArchDepsParser(HTMLParser):
-    def __init__(self, target_block_id: str, target_label: str) -> None:
-        super().__init__(convert_charrefs=True)
-        self.target_block_id = target_block_id.lower()
-        self.target_label = target_label.lower()
+_LABEL_ALIASES = {
+    "dependencies": {"dependencies", "depends", "runtime dependencies"},
+    "make dependencies": {"make dependencies", "makedepends"},
+    "optional dependencies": {"optional dependencies", "optdepends"},
+    "check dependencies": {"check dependencies", "checkdepends"},
+    "required by": {"required by", "required by (package groups)", "required by (packages)"},
+}
 
-        self._tag_stack: list[tuple[str, str]] = []
-        self._block_depth: int = 0
-        self._in_target_block: bool = False
 
-        self._heading_tags = {"h1", "h2", "h3", "h4", "h5", "h6", "dt", "summary"}
-        self._in_heading: bool = False
-        self._heading_buf: list[str] = []
+def _clean_pkg_name(raw_text: str) -> str:
+    text = re.sub(r"\s+", " ", html.unescape(raw_text)).strip()
+    if not text or text.startswith("("):
+        return ""
+    # Buang deskripsi opsional setelah titik dua, misal "python-pillow: image processing" -> "python-pillow"
+    if ":" in text and not text.startswith("http"):
+        text = text.split(":", 1)[0].strip()
+    # Buang constraint versi, misal "glibc>=2.38" atau "glibc >= 2.38" -> "glibc"
+    text = re.split(r"\s*(?:>=|<=|!=|=|>|<)\s*", text, maxsplit=1)[0].strip()
+    return text
 
-        self._active_section: bool = False
-        self._in_anchor: bool = False
-        self._anchor_buf: list[str] = []
 
-        self._in_li: bool = False
-        self._li_buf: list[str] = []
+def _slice_block_by_id(raw_html: str, block_id: str) -> str:
+    pat = re.compile(
+        rf"""<([a-zA-Z0-9:-]+)\b[^>]*\bid=["']{re.escape(block_id)}["'][^>]*>""",
+        re.IGNORECASE,
+    )
+    match = pat.search(raw_html)
+    if not match:
+        return ""
 
-        self.items: list[str] = []
-        self._seen: set[str] = set()
+    tag_name = match.group(1).lower()
+    pos = match.end()
+    depth = 1
+    token_re = re.compile(r"</?([a-zA-Z0-9:-]+)\b[^>]*>", re.IGNORECASE)
 
-    def _add_item(self, raw_name: str) -> None:
-        cleaned = re.sub(r"\s+", " ", raw_name).strip()
-        if not cleaned or cleaned.startswith("("):
-            return
-        # Buang catatan versi di belakang nama jika ikut terbaca, misal "glibc >= 2.38" -> "glibc"
-        pkg_token = re.split(r"\s*(?:>=|<=|!=|=|>|<)\s*", cleaned, maxsplit=1)[0].strip()
-        if not pkg_token:
-            return
-        if pkg_token not in self._seen:
-            self._seen.add(pkg_token)
-            self.items.append(pkg_token)
+    for tok in token_re.finditer(raw_html, pos):
+        t_name = tok.group(1).lower()
+        full_tok = tok.group(0)
+        if t_name in _VOID_TAGS or full_tok.endswith("/>"):
+            continue
+        if full_tok.startswith("</"):
+            if t_name == tag_name:
+                depth -= 1
+                if depth <= 0:
+                    return raw_html[pos : tok.start()]
+        else:
+            if t_name == tag_name:
+                depth += 1
 
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        t = tag.lower()
-        attr_map = {k.lower(): (v or "") for k, v in attrs}
-        elem_id = attr_map.get("id", "").lower()
+    return raw_html[pos : pos + 150000]
 
-        if not self._in_target_block and elem_id == self.target_block_id:
-            self._in_target_block = True
-            self._block_depth = 1
-            self._tag_stack.append((t, elem_id))
-            return
 
-        if self._in_target_block:
-            self._block_depth += 1
-            self._tag_stack.append((t, elem_id))
+def _extract_links_from_html(chunk_html: str) -> list[str]:
+    items: list[str] = []
+    seen: set[str] = set()
 
-            if t in self._heading_tags:
-                self._in_heading = True
-                self._heading_buf = []
-                return
+    for inner in re.findall(r"(?is)<a\b[^>]*>(.*?)</a>", chunk_html):
+        plain = re.sub(r"(?is)<[^>]+>", " ", inner)
+        name = _clean_pkg_name(plain)
+        # Abaikan link navigasi/anchor internal atau eksternal non-paket
+        if not name or name.startswith("#") or name.lower() in {"pgp", "sig", "source", "arch linux"}:
+            continue
+        if name not in seen:
+            seen.add(name)
+            items.append(name)
 
-            if self._active_section:
-                if t == "a":
-                    self._in_anchor = True
-                    self._anchor_buf = []
-                elif t == "li":
-                    self._in_li = True
-                    self._li_buf = []
+    if items:
+        return items
 
-    def handle_data(self, data: str) -> None:
-        if not self._in_target_block:
-            return
-        if self._in_heading:
-            self._heading_buf.append(data)
-        if self._active_section and self._in_anchor:
-            self._anchor_buf.append(data)
-        if self._active_section and self._in_li:
-            self._li_buf.append(data)
+    for li_inner in re.findall(r"(?is)<li\b[^>]*>(.*?)</li>", chunk_html):
+        plain = re.sub(r"(?is)<[^>]+>", " ", li_inner)
+        first_tok = plain.split()[0] if plain.split() else ""
+        name = _clean_pkg_name(first_tok)
+        if name and name not in seen:
+            seen.add(name)
+            items.append(name)
 
-    def handle_endtag(self, tag: str) -> None:
-        t = tag.lower()
-        if not self._in_target_block:
-            return
+    return items
 
-        if self._in_heading and t in self._heading_tags:
-            heading_text = re.sub(r"\s+", " ", "".join(self._heading_buf)).strip().lower()
-            # Hilangkan angka jumlah di akhir judul seperti "Dependencies (12)"
-            heading_norm = re.sub(r"\s*\([^)]*\)\s*$", "", heading_text).rstrip(":").strip()
-            if heading_norm == self.target_label or heading_norm.startswith(self.target_label):
-                self._active_section = True
-            elif self._active_section:
-                self._active_section = False
-            self._in_heading = False
-            self._heading_buf = []
 
-        if self._active_section:
-            if t == "a" and self._in_anchor:
-                self._add_item("".join(self._anchor_buf))
-                self._in_anchor = False
-                self._anchor_buf = []
-            elif t == "li" and self._in_li:
-                if not self.items:
-                    li_text = re.sub(r"\s+", " ", "".join(self._li_buf)).strip()
-                    first_word = li_text.split()[0] if li_text.split() else ""
-                    self._add_item(first_word)
-                self._in_li = False
-                self._li_buf = []
+def extract_section_items(raw_html: str, block_id: str, label_key: str) -> list[str]:
+    if not raw_html.strip():
+        return []
 
-        if self._tag_stack:
-            self._tag_stack.pop()
-        self._block_depth -= 1
-        if self._block_depth <= 0:
-            self._in_target_block = False
-            self._active_section = False
+    block_html = _slice_block_by_id(raw_html, block_id)
+    if not block_html:
+        return []
+
+    aliases = _LABEL_ALIASES.get(label_key, {label_key})
+
+    # Potong berdasarkan heading/label section di dalam blok
+    marker_re = re.compile(
+        r"(?is)(<(?:h[1-6]|dt|summary|p|div|span|strong|b)\b[^>]*>.*?</(?:h[1-6]|dt|summary|p|div|span|strong|b)>)",
+        re.IGNORECASE,
+    )
+
+    parts = marker_re.split(block_html)
+    active = False
+    collected: list[str] = []
+
+    for part in parts:
+        stripped = part.strip()
+        if not stripped:
+            continue
+
+        plain_text = re.sub(r"(?is)<[^>]+>", " ", html.unescape(stripped))
+        norm_text = re.sub(r"\s+", " ", plain_text).strip().lower()
+        norm_no_count = re.sub(r"\s*\([^)]*\)\s*$", "", norm_text).rstrip(":").strip()
+
+        is_heading_like = bool(
+            re.match(r"^<(?:h[1-6]|dt|summary)\b", stripped, re.IGNORECASE)
+            or (
+                re.match(r"^<(?:p|div|span|strong|b)\b", stripped, re.IGNORECASE)
+                and "<a " not in stripped.lower()
+                and "<ul" not in stripped.lower()
+                and "<li" not in stripped.lower()
+                and len(norm_no_count) <= 45
+            )
+        )
+
+        if is_heading_like and norm_no_count:
+            if norm_no_count in aliases or any(norm_no_count.startswith(a + " ") for a in aliases):
+                active = True
+                collected = []
+                continue
+            if active and any(
+                norm_no_count.startswith(prefix)
+                for prefix in (
+                    "dependencies",
+                    "make dependencies",
+                    "optional dependencies",
+                    "check dependencies",
+                    "required by",
+                    "sources",
+                    "package contents",
+                )
+            ):
+                break
+
+        if active:
+            collected.append(part)
+
+    # Jika tidak ada pemecah section (misal blok #pkgreqs hanya berisi satu daftar Required By)
+    if not collected and block_id == "pkgreqs":
+        collected = [block_html]
+
+    return _extract_links_from_html("".join(collected))
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -131,16 +172,6 @@ def _build_parser() -> argparse.ArgumentParser:
     group.add_argument("--check", action="store_true", help="Extract Check Dependencies")
     group.add_argument("--reqs", action="store_true", help="Extract Required By")
     return parser
-
-
-def extract_section_items(raw_html: str, block_id: str, label_key: str) -> list[str]:
-    if not raw_html.strip():
-        return []
-    unescaped_html = html.unescape(raw_html)
-    parser = _ArchDepsParser(block_id, label_key)
-    parser.feed(unescaped_html)
-    parser.close()
-    return parser.items
 
 
 def main() -> int:
