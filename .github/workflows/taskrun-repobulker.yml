@@ -1,4 +1,4 @@
-name: Initial Package Repository
+name: Initial Packages Repository
 
 on:
   workflow_dispatch:
