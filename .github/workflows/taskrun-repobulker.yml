@@ -212,18 +212,19 @@ jobs:
     if: ${{ always() && needs.prepare-matrix.result == 'success' && needs.prepare-matrix.outputs.skip_build != 'true' && needs.matrix-runners.result == 'success' }}
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ secrets.CORE_TOKEN || secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.CORE_TOKEN || secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
       TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-      CUSTOM_EMAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
-      CUSTOM_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
-      COOLER_TIMER: ${{ inputs.cooler_timer || '2' }}
+      COOLER_TIMER: ${{ inputs.cooler_timer  || '1' }}
       RELASE_FORCE: ${{ inputs.force_release || 'false' }}
       PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
       MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
       CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
+      LIMITS_TESTS: ${{ inputs.limit_testing || '0' }}
       BUILDS_FROMS: ${{ inputs.building_from || '1' }}
       RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
       REPO_COUNTS: ${{ needs.prepare-matrix.outputs.repo_count }}
@@ -254,8 +255,8 @@ jobs:
             --arg force_release "$RELASE_FORCE" \
             --arg limit_testing "${LIMITS_TESTS:-0}" \
             --arg readme_source "$README_PATHS" \
-            --arg cooler_timer "$COOLER_TIMER" \
-            --arg custom_users "$CUSTOM_USERS" \
+            --arg cooler_timer  "$COOLER_TIMER" \
+            --arg custom_users  "$CUSTOM_USERS" \
             --arg custom_email "$CUSTOM_EMAIL" \
             --arg custom_target "$TARGET_ORGAN" \
             --arg custom_source "$CUSTOM_REPOS" \

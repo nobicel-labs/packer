@@ -90,6 +90,7 @@ _verapol_write_out_line_data() {
 }
 
 verapol_source_repo_prep_run() {
+
     local GITHUB_TOKEN="${GITHUB_TOKEN:-}"
     local TARGET_ORGAN="${TARGET_ORGAN:-radova-packs}"
     local POSTUR_REPOS="${POSTUR_REPOS:-https://github.com/rozard-labs/posture}"
@@ -157,6 +158,7 @@ verapol_source_repo_skip_run() {
 }
 
 verapol_source_repo_pack_run() {
+    
     local STATE_FOLDER="${STATE_FOLDER:-/tmp/verapol-repobulker}"
     local BASED_TARGET="${BASED_TARGET:-${STATE_FOLDER}/based.list}"
     local BASED_MARKED="${BASED_MARKED:-${STATE_FOLDER}/based.done}"
