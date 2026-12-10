@@ -128,8 +128,10 @@ verapol_source_repo_skip_run() {
     local STATE_FOLDER="${STATE_FOLDER:-/tmp/verapol-repobulker}"
     local LIMITS_TESTS="${LIMITS_TESTS:-0}"
     local BUILDS_FROMS="${BUILDS_FROMS:-1}"
+    local MATRIX_RUNER="${MATRIX_RUNER:-5}"
     local limits_num_v="${LIMITS_TESTS:-0}"
     local froms_nums_v="${BUILDS_FROMS:-1}"
+    local runers_num_v="${MATRIX_RUNER:-5}"
     local checks_num_v="${1:-$froms_nums_v}"
 
     mkdir -p "$STATE_FOLDER"
@@ -140,13 +142,18 @@ verapol_source_repo_skip_run() {
     if [[ ! "$checks_num_v" =~ ^[0-9]+$ ]]; then
         checks_num_v=0
     fi
+    if [[ ! "$runers_num_v" =~ ^[0-9]+$ || "$runers_num_v" -lt 1 ]]; then
+        runers_num_v=5
+    fi
 
     if [[ "$limits_num_v" -eq 0 ]]; then
         _verapol_write_out_line_data "skip_build" "false"
         return 0
     fi
 
-    if [[ "$checks_num_v" -ge "$limits_num_v" ]]; then
+    # For BUILDS_FROMS=1, MATRIX_RUNER=5, LIMITS_TESTS=20:
+    # iter 1: 1, iter 2: 6, iter 3: 11, iter 4: 16, iter 5: 21, iter 6: 26 (> 20 -> stop at iter 6)
+    if [[ "$checks_num_v" -gt "$limits_num_v" ]]; then
         _verapol_write_out_line_data "skip_build" "true"
         _verapol_write_out_line_data "pack_build" "ready"
         _verapol_write_out_line_data "repo_build" "ready"
@@ -158,7 +165,6 @@ verapol_source_repo_skip_run() {
 }
 
 verapol_source_repo_pack_run() {
-    
     local STATE_FOLDER="${STATE_FOLDER:-/tmp/verapol-repobulker}"
     local BASED_TARGET="${BASED_TARGET:-${STATE_FOLDER}/based.list}"
     local BASED_MARKED="${BASED_MARKED:-${STATE_FOLDER}/based.done}"
@@ -238,7 +244,7 @@ verapol_source_repo_exec_run() {
     verapol_source_repo_prep_run
     verapol_source_repo_skip_run "$checks_num_v"
 
-    if [[ "$limits_num_v" =~ ^[0-9]+$ && "$limits_num_v" -gt 0 && "$checks_num_v" -ge "$limits_num_v" ]]; then
+    if [[ "$limits_num_v" =~ ^[0-9]+$ && "$limits_num_v" -gt 0 && "$checks_num_v" -gt "$limits_num_v" ]]; then
         return 0
     fi
 
