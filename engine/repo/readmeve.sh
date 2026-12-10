@@ -405,12 +405,14 @@ _verapol_repository_readme_deps() {
 
 
 _verapol_repository_readme_pull() {
-
     local organ_targets="${TARGET_ORGAN:-}"
     local package_names="${PACKAG_NAMES:-}"
     local github_tokens="${GITHUB_TOKEN:-}"
-    local readme_pathss="${README_PATHS:-README.md}"
     local work_dir_root="${WORKDIR_REPOS:-/tmp/verapol-readme}"
+
+    readme_pathss="${README_PATHS:-README.md}"
+    readme_stages=""
+    repo_auth_url=""
 
     # Validate required target identifiers before touching the filesystem
     echo "[STEP] Validating required target variables (TARGET_ORGAN, PACKAG_NAMES)..."
@@ -419,9 +421,9 @@ _verapol_repository_readme_pull() {
         return 1
     fi
 
-    local readme_stages="${work_dir_root}/${organ_targets}/${package_names}/README.md"
+    readme_stages="${work_dir_root}/${organ_targets}/${package_names}/README.md"
     local repo_base_url="https://github.com/${organ_targets}/${package_names}.git"
-    local repo_auth_url="$repo_base_url"
+    repo_auth_url="$repo_base_url"
 
     # Inject token credentials only in memory for authenticated clone access
     if [[ -n "$github_tokens" ]]; then
@@ -441,7 +443,6 @@ _verapol_repository_readme_pull() {
     if git clone --depth 1 "$repo_auth_url" "${work_dir_root}/${organ_targets}/${package_names}/repo" >/dev/null 2>&1; then
         # Copy the existing README into the staging file, or initialize an empty buffer
         if [[ -f "${work_dir_root}/${organ_targets}/${package_names}/repo/${readme_pathss}" ]]; then
-
             echo "[STEP] Found ${readme_pathss} in cloned repository; copying to staging buffer..."
             cp "${work_dir_root}/${organ_targets}/${package_names}/repo/${readme_pathss}" "$readme_stages"
         else
