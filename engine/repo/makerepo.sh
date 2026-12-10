@@ -402,6 +402,7 @@ _verapol_repository_creator_team() {
     return 0
 }
 
+
 _verapol_repository_creator_data() {
     # Step 1: Load target environment variables with uniform 13-character variable names
     echo "[STEP 1] Loading package name, architecture, and target URL..."
@@ -433,8 +434,6 @@ _verapol_repository_creator_data() {
 
     return 0
 }
-
-
 
 
 _verapol_repository_creator_make() {
