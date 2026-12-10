@@ -54,32 +54,62 @@ _verapol_repository_creator_data() {
 
 
 verapol_repository_creator_make() {
-
+    # Step 1: Load target environment variables and repository paths
+    echo "[STEP 1] Loading environment variables and repository paths..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
     local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_vals}"
     local auto_file_cfg="${repo_dir_path}/config/auto.json"
     local template_repo="https://github.com/rozard-labs/packers.git"
     local full_repo="${target_organs}/${pkg_name_vals}"
+    local author_name="${CUSTOM_USERS:-almuhdilkarim}"
+    local author_email="${CUSTOM_EMAIL:-null@yuros.org}"
+    local gh_token="${GITHUB_TOKEN:-}"
 
+    # Step 2: Validate required package and organization inputs
+    echo "[STEP 2] Validating package name and target organization..."
     if [[ -z "$pkg_name_vals" || -z "$target_organs" ]]; then
+        echo "[ERROR] Missing PACKAG_NAMES or TARGET_ORGAN."
         return 1
     fi
 
+    # Step 3: Check existing local directory and auto.json configuration
+    echo "[STEP 3] Checking local directory (${repo_dir_path}) and auto.json..."
     if [[ -d "$repo_dir_path" ]]; then
         if [[ -f "$auto_file_cfg" ]]; then
+            echo "[INFO] Directory and auto.json exist. Skipping repository creation."
             return 0
         fi
 
+        echo "[WARN] auto.json not found. Removing existing local directory and remote repository..."
         rm -rf "$repo_dir_path"
-        if [[ -n "${GITHUB_TOKEN:-}" ]] && command -v gh >/dev/null 2>&1; then
+        if [[ -n "$gh_token" ]] && command -v gh >/dev/null 2>&1; then
             gh repo delete "$full_repo" --yes >/dev/null 2>&1 || true
         fi
     fi
 
+    # Step 4: Clone template repository into target working directory
+    echo "[STEP 4] Cloning template from ${template_repo} to ${repo_dir_path}..."
     mkdir -p "$(dirname "$repo_dir_path")"
     git clone --depth=1 "$template_repo" "$repo_dir_path"
 
+    # Step 5: Create remote repository on target organization and push initial content
+    echo "[STEP 5] Ensuring remote repository ${full_repo} exists and pushing initial commit..."
+    if [[ -n "$gh_token" ]] && command -v gh >/dev/null 2>&1; then
+        if ! gh repo view "$full_repo" >/dev/null 2>&1; then
+            echo "[INFO] Creating repository ${full_repo}..."
+            gh repo create "$full_repo" --public
+        fi
+        git -C "$repo_dir_path" remote set-url origin "https://x-access-token:${gh_token}@github.com/${full_repo}.git"
+        git -C "$repo_dir_path" config user.name "$author_name"
+        git -C "$repo_dir_path" config user.email "$author_email"
+        git -C "$repo_dir_path" push -u origin HEAD
+    else
+        echo "[WARN] GITHUB_TOKEN or gh CLI not available. Skipping remote creation and push."
+    fi
+
+    # Step 6: Export target repository name for downstream steps
+    echo "[STEP 6] Exporting repo_name=${full_repo}..."
     export repo_name="$full_repo"
 }
 
