@@ -5,7 +5,9 @@
 set -euo pipefail
 
 _verapol_clean_line_data_run() {
+
     local raw_line_txt="${1:-}"
+
     printf '%s\n' "$raw_line_txt" \
         | tr -d '\r' \
         | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
@@ -13,18 +15,21 @@ _verapol_clean_line_data_run() {
 }
 
 _verapol_build_repo_path_run() {
+
     local CUSTOM_REPOS="${CUSTOM_REPOS:-source}"
     local repo_dir_val="${CUSTOM_REPOS:-source}"
     repo_dir_val="${repo_dir_val#/}"
     repo_dir_val="${repo_dir_val%/}"
+
     printf '%s' "${repo_dir_val:-source}"
 }
 
 _verapol_fetch_file_data_run() {
+
+    local file_rel_pth="$1"
     local TARGET_ORGAN="${TARGET_ORGAN:-}"
     local GITHUB_TOKEN="${GITHUB_TOKEN:-}"
     local organ_name_v="${TARGET_ORGAN:-}"
-    local file_rel_pth="$1"
     local auth_tok_val="${GITHUB_TOKEN:-}"
     local cand_repo_nm=""
     local http_code_st=""
@@ -81,9 +86,11 @@ _verapol_fetch_file_data_run() {
 }
 
 _verapol_write_out_line_data() {
+
     local out_key_name="$1"
     local out_val_data="${2:-}"
     out_val_data="${out_val_data//$'\r'/}"
+
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         printf '%s=%s\n' "$out_key_name" "$out_val_data" >> "$GITHUB_OUTPUT"
     fi
@@ -179,12 +186,15 @@ verapol_source_repo_pack_run() {
     mkdir -p "$STATE_FOLDER"
 
     if [[ -f "$BASED_MARKED" && -f "$BASED_TARGET" ]]; then
+    
         clean_list_v=$(cat "$BASED_TARGET")
     else
+
         repo_dir_val="$(_verapol_build_repo_path_run)"
         file_rel_pth="${repo_dir_val}/based.txt"
         body_payload=$(_verapol_fetch_file_data_run "$file_rel_pth" || true)
         clean_list_v=$(_verapol_clean_line_data_run "$body_payload")
+
         if [[ -n "$clean_list_v" ]]; then
             printf '%s\n' "$clean_list_v" > "$BASED_TARGET"
             : > "$BASED_MARKED"

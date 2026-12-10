@@ -7,9 +7,10 @@ set -euo pipefail
 _verapol_emit_matrix_out_data_() {
     local out_key_name="$1"
     local out_val_data="${2:-}"
-    out_val_data="${out_val_data//$'\r'/}"
+    out_val_data="${out_val_data//$''/}"
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-        printf '%s=%s\n' "$out_key_name" "$out_val_data" >> "$GITHUB_OUTPUT"
+        printf '%s=%s
+' "$out_key_name" "$out_val_data" >> "$GITHUB_OUTPUT"
     fi
 }
 
@@ -53,10 +54,12 @@ verapol_matrix_repo_slice_run1() {
     local BASED_TARGET="${BASED_TARGET:-${STATE_FOLDER}/based.list}"
     local BUILDS_FROMS="${BUILDS_FROMS:-1}"
     local MATRIX_RUNER="${MATRIX_RUNER:-5}"
+    local LIMITS_TESTS="${LIMITS_TESTS:-0}"
     local src_file_pth="${POOLS_TARGET}"
     local comp_file_p1="${BASED_TARGET}"
     local start_idx_nv="${BUILDS_FROMS:-1}"
     local max_runs_nv1="${MATRIX_RUNER:-5}"
+    local max_limit_nv="${LIMITS_TESTS:-0}"
     local slice_end_nv=0
     local line_pos_num=0
     local item_idx_num=0
@@ -78,7 +81,15 @@ verapol_matrix_repo_slice_run1() {
 
     slice_end_nv=$((start_idx_nv + max_runs_nv1 - 1))
 
-    if [[ -f "$src_file_pth" ]]; then
+    if [[ "$max_limit_nv" =~ ^[0-9]+$ && "$max_limit_nv" -gt 0 ]]; then
+        if [[ "$start_idx_nv" -gt "$max_limit_nv" ]]; then
+            slice_end_nv=0
+        elif [[ "$slice_end_nv" -gt "$max_limit_nv" ]]; then
+            slice_end_nv="$max_limit_nv"
+        fi
+    fi
+
+    if [[ "$slice_end_nv" -ge "$start_idx_nv" && -f "$src_file_pth" ]]; then
         while IFS= read -r cur_line_txt || [[ -n "$cur_line_txt" ]]; do
             line_pos_num=$((line_pos_num + 1))
             if [[ "$line_pos_num" -lt "$start_idx_nv" ]]; then
@@ -96,7 +107,7 @@ verapol_matrix_repo_slice_run1() {
         done < "$src_file_pth"
     fi
 
-    if [[ -f "$comp_file_p1" ]]; then
+    if [[ "$slice_end_nv" -ge "$start_idx_nv" && -f "$comp_file_p1" ]]; then
         line_pos_num=0
         while IFS= read -r cur_line_txt || [[ -n "$cur_line_txt" ]]; do
             line_pos_num=$((line_pos_num + 1))
@@ -124,27 +135,28 @@ verapol_matrix_repo_slice_run1() {
     done
 
     for (( item_idx_num = 0; item_idx_num < ${#slice_arr_ls[@]}; item_idx_num++ )); do
-        part_item_nm="${slice_arr_ls[$item_idx_num]//\"/\\\"}"
+        part_item_nm="${slice_arr_ls[$item_idx_num]//"/\"}"
         if [[ "$item_idx_num" -gt 0 ]]; then
             json_list_v1+=","
         fi
-        json_list_v1+="\"${part_item_nm}\""
+        json_list_v1+=""${part_item_nm}""
     done
     json_list_v1+="]"
 
     for (( item_idx_num = 0; item_idx_num < ${#comp_arr_ls1[@]}; item_idx_num++ )); do
-        part_item_nm="${comp_arr_ls1[$item_idx_num]//\"/\\\"}"
+        part_item_nm="${comp_arr_ls1[$item_idx_num]//"/\"}"
         if [[ "$item_idx_num" -gt 0 ]]; then
             json_comp_v1+=","
         fi
-        json_comp_v1+="\"${part_item_nm}\""
+        json_comp_v1+=""${part_item_nm}""
     done
     json_comp_v1+="]"
 
     _verapol_emit_matrix_out_data_ "matrix_items" "$json_list_v1"
     _verapol_emit_matrix_out_data_ "compile_items" "$json_comp_v1"
     _verapol_emit_matrix_out_data_ "matrix_limit" "$max_runs_nv1"
-    printf '%s\n' "$json_list_v1"
+    printf '%s
+' "$json_list_v1"
 }
 
 verapol_matrix_repo_build_run1() {

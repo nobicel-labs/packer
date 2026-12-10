@@ -236,32 +236,22 @@ jobs:
           from_idx="${BUILDS_FROMS:-1}"
           step_size="${MATRIX_RUNER:-5}"
           total_repos="${REPO_COUNTS:-0}"
+          max_limit="${LIMITS_TESTS:-0}"
           next_counts=$((from_idx + step_size))
 
-          echo "[INFO]: from_idx=${from_idx}, step_size=${step_size}, next_counts=${next_counts}, total_repos=${total_repos}"
+          echo "[INFO]: from_idx=${from_idx}, step_size=${step_size}, next_counts=${next_counts}, total_repos=${total_repos}, max_limit=${max_limit}"
 
           if [[ ! "$total_repos" =~ ^[0-9]+$ || "$next_counts" -gt "$total_repos" ]]; then
             echo "Done: no remaining packages (next offset: ${next_counts}, total: ${total_repos})."
             exit 0
           fi
 
-          PAYLOAD_JSON=$(jq -nc \
-            --arg distro_target "$TARGET_ORGAN" \
-            --arg release_model "$RELEAS_MODEL" \
-            --arg archie_models "$ARCHIE_MODEL" \
-            --arg package_group "$PACKAG_GROUP" \
-            --arg building_from "$next_counts" \
-            --arg matrix_runers "$step_size" \
-            --arg force_release "$RELASE_FORCE" \
-            --arg limit_testing "${LIMITS_TESTS:-0}" \
-            --arg readme_source "$README_PATHS" \
-            --arg cooler_timer  "$COOLER_TIMER" \
-            --arg custom_users  "$CUSTOM_USERS" \
-            --arg custom_email "$CUSTOM_EMAIL" \
-            --arg custom_target "$TARGET_ORGAN" \
-            --arg custom_source "$CUSTOM_REPOS" \
-            --arg custom_postur "$POSTUR_REPOS" \
-            '{
+          if [[ "$max_limit" =~ ^[0-9]+$ && "$max_limit" -gt 0 && "$next_counts" -gt "$max_limit" ]]; then
+            echo "Stopped: reached limit_testing (${max_limit}), next offset would be ${next_counts}."
+            exit 0
+          fi
+
+          PAYLOAD_JSON=$(jq -nc             --arg distro_target "$TARGET_ORGAN"             --arg release_model "$RELEAS_MODEL"             --arg archie_models "$ARCHIE_MODEL"             --arg package_group "$PACKAG_GROUP"             --arg building_from "$next_counts"             --arg matrix_runers "$step_size"             --arg force_release "$RELASE_FORCE"             --arg limit_testing "${LIMITS_TESTS:-0}"             --arg readme_source "$README_PATHS"             --arg cooler_timer  "$COOLER_TIMER"             --arg custom_users  "$CUSTOM_USERS"             --arg custom_email "$CUSTOM_EMAIL"             --arg custom_target "$TARGET_ORGAN"             --arg custom_source "$CUSTOM_REPOS"             --arg custom_postur "$POSTUR_REPOS"             '{
               distro_target: $distro_target,
               release_model: $release_model,
               archie_models: $archie_models,
@@ -279,10 +269,4 @@ jobs:
               custom_postur: $custom_postur
             }')
 
-          gh workflow run taskrun-repocooler.yml \
-            --repo "${GITHUB_REPOSITORY}" \
-            -f ref="${GITHUB_REF_NAME}" \
-            -f inputs_json="$PAYLOAD_JSON" \
-            -f wait_minutes="${COOLER_TIMER}" \
-            -f workflow_file="taskrun-repobulker.yml" \
-            -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"
+          gh workflow run taskrun-repocooler.yml             --repo "${GITHUB_REPOSITORY}"             -f ref="${GITHUB_REF_NAME}"             -f inputs_json="$PAYLOAD_JSON"             -f wait_minutes="${COOLER_TIMER}"             -f workflow_file="taskrun-repobulker.yml"             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"
