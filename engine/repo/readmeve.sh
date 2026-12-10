@@ -471,7 +471,7 @@ _verapol_repository_readme_pull() {
 
 
 _verapol_repository_readme_push() {
-    
+
     local organ_targets="${TARGET_ORGAN:-}"
     local package_names="${PACKAG_NAMES:-}"
     local author_name_s="${CUSTOM_USERS:-almuhdilkarim}"
@@ -559,18 +559,6 @@ verapol_repository_readme_stat() {
     local force_release="${RELASE_FORCE:-false}"
     local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_val}"
     local auto_file_cfg="${repo_dir_path}/config/auto.json"
-
-    if [[ -z "$pkg_name_val" || -z "$target_organs" ]]; then
-        checkstatuse="false"
-        echo "$checkstatuse"
-        return 0
-    fi
-
-    if [[ ! -d "$repo_dir_path" ]]; then
-        checkstatuse="true"
-        echo "$checkstatuse"
-        return 0
-    fi
 
     if [[ ! -f "$auto_file_cfg" && "$force_release" == "true" ]]; then
         checkstatuse="true"
