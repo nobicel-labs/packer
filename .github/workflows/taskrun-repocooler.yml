@@ -1,4 +1,4 @@
-name: Repository Cooldown Time
+name: Create Repository Cooldown
 
 on:
   workflow_dispatch:
