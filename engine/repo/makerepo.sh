@@ -60,11 +60,11 @@ verapol_repository_creator_make() {
     local target_organs="${TARGET_ORGAN:-}"
     local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_vals}"
     local auto_file_cfg="${repo_dir_path}/config/auto.json"
-    local template_repo="https://github.com/rozard-labs/packers.git"
-    local full_repo="${target_organs}/${pkg_name_vals}"
-    local author_name="${CUSTOM_USERS:-almuhdilkarim}"
-    local author_email="${CUSTOM_EMAIL:-null@yuros.org}"
-    local gh_token="${GITHUB_TOKEN:-}"
+    local tmpl_repo_url="https://github.com/rozard-labs/packers.git"
+    local full_repo_str="${target_organs}/${pkg_name_vals}"
+    local author_name_s="${CUSTOM_USERS:-almuhdilkarim}"
+    local author_mail_s="${CUSTOM_EMAIL:-null@yuros.org}"
+    local github_tkn_id="${GITHUB_TOKEN:-}"
 
     # Step 2: Validate required package and organization inputs
     echo "[STEP 2] Validating package name and target organization..."
@@ -83,43 +83,44 @@ verapol_repository_creator_make() {
 
         echo "[WARN] auto.json not found. Removing existing local directory and remote repository..."
         rm -rf "$repo_dir_path"
-        if [[ -n "$gh_token" ]] && command -v gh >/dev/null 2>&1; then
-            gh repo delete "$full_repo" --yes >/dev/null 2>&1 || true
+        if [[ -n "$github_tkn_id" ]] && command -v gh >/dev/null 2>&1; then
+            gh repo delete "$full_repo_str" --yes >/dev/null 2>&1 || true
         fi
     fi
 
     # Step 4: Clone template repository and prepare a clean single initial commit on main
-    echo "[STEP 4] Cloning template from ${template_repo} to ${repo_dir_path}..."
+    echo "[STEP 4] Cloning template from ${tmpl_repo_url} to ${repo_dir_path}..."
     mkdir -p "$(dirname "$repo_dir_path")"
-    git clone --depth=1 "$template_repo" "$repo_dir_path"
+    git clone --depth=1 "$tmpl_repo_url" "$repo_dir_path"
 
     echo "[STEP 4.1] Re-initializing clean initial commit on branch main..."
     rm -rf "${repo_dir_path}/.git"
     git -C "$repo_dir_path" init -b main
-    git -C "$repo_dir_path" config user.name "$author_name"
-    git -C "$repo_dir_path" config user.email "$author_email"
+    git -C "$repo_dir_path" config http.postBuffer 524288000
+    git -C "$repo_dir_path" config user.name "$author_name_s"
+    git -C "$repo_dir_path" config user.email "$author_mail_s"
     git -C "$repo_dir_path" add -A
     git -C "$repo_dir_path" commit -m "chore(${pkg_name_vals}): initialize packer repository"
     git -C "$repo_dir_path" fsck --no-dangling
 
     # Step 5: Create remote repository on target organization and push branch main
-    echo "[STEP 5] Ensuring remote repository ${full_repo} exists and pushing main..."
-    if [[ -n "$gh_token" ]] && command -v gh >/dev/null 2>&1; then
-        if ! gh repo view "$full_repo" >/dev/null 2>&1; then
-            echo "[INFO] Creating repository ${full_repo}..."
-            gh repo create "$full_repo" --public
+    echo "[STEP 5] Ensuring remote repository ${full_repo_str} exists and pushing main..."
+    if [[ -n "$github_tkn_id" ]] && command -v gh >/dev/null 2>&1; then
+        if ! gh repo view "$full_repo_str" >/dev/null 2>&1; then
+            echo "[INFO] Creating repository ${full_repo_str}..."
+            gh repo create "$full_repo_str" --public
         fi
 
-        echo "[STEP 5.1] Configuring remote origin and pushing to ${full_repo}..."
-        git -C "$repo_dir_path" remote add origin "https://x-access-token:${gh_token}@github.com/${full_repo}.git"
+        echo "[STEP 5.1] Configuring remote origin and pushing to ${full_repo_str}..."
+        git -C "$repo_dir_path" remote add origin "https://x-access-token:${github_tkn_id}@github.com/${full_repo_str}.git"
         git -C "$repo_dir_path" push -u origin main
     else
         echo "[WARN] GITHUB_TOKEN or gh CLI not available. Skipping remote creation and push."
     fi
 
     # Step 6: Export target repository name for downstream steps
-    echo "[STEP 6] Exporting repo_name=${full_repo}..."
-    export repo_name="$full_repo"
+    echo "[STEP 6] Exporting repo_name=${full_repo_str}..."
+    export repo_name="$full_repo_str"
 }
 
 
