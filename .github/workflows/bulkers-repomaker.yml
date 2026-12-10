@@ -218,26 +218,17 @@ jobs:
       TARGET_ORGAN: ${{ inputs.distro_target || inputs.custom_target || github.repository_owner }}
       AUTHOR_MAILS: ${{ inputs.custom_email  || 'null@yuros.org' }}
       AUTHOR_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
       TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+      COMMIT_REPOS: ${{ 'true' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Generate Package list
+      - name: Update Package Database
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-          TARGET_ORGAN: ${{ inputs.distro_target || inputs.custom_target || github.repository_owner }}
-          AUTHOR_MAILS: ${{ inputs.custom_email  || 'null@yuros.org' }}
-          AUTHOR_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
-          TARGET_REPOS: ${{ inputs.custom_source }}
-          COMMIT_REPOS: ${{ inputs.commit_change }}
-          ARCHIE_MODEL: ${{ inputs.archie_models }}
-          TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
-          TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
-          TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
         run: |
           set -euo pipefail
           pacman -Syu --noconfirm --needed bash ca-certificates coreutils git grep pacman pacman-contrib tar tree
