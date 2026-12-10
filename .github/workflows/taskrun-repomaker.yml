@@ -210,6 +210,7 @@ jobs:
       CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
       BUILDS_FROMS: ${{ inputs.building_from || '1' }}
       RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
+      PACKS_COUNTS: ${{ needs.prepare-matrix.outputs.pack_count }}
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
       TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
@@ -217,9 +218,11 @@ jobs:
       - name: Dispatch taskrun-repocooler.yml
         run: |
           set -euo pipefail
-          
-          total_packs="${PACK_COUNTS:-0}"
+
+          total_packs="${PACKS_COUNTS:-0}"
           next_counts=$((BUILDS_FROMS + MATRIX_RUNER))
+
+          echo "[INFO]: BUILDS_FROMS=${BUILDS_FROMS}, MATRIX_RUNER=${MATRIX_RUNER}, next_counts=${next_counts}, total_packs=${total_packs}"
 
           if [[ ! "$total_packs" =~ ^[0-9]+$ || "$next_counts" -gt "$total_packs" ]]; then
             echo "No remaining repositories to build (next offset: ${next_counts}, total packages: ${total_packs})."
