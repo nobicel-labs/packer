@@ -268,7 +268,6 @@ def main() -> int:
     field_map: dict[bool, str] = {
         args.arch: "architecture",
         args.repo: "repository",
-        args.upstream: "upstream",
         args.licenses: "license(s)",
         args.provides: "provides",
         args.replaces: "replaces",
