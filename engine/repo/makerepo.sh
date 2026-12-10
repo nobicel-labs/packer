@@ -280,7 +280,6 @@ _verapol_repository_creator_subs() {
 
 
 _verapol_repository_creator_page() {
-
     # Step 1: Load environment variables with uniform 13-character names
     echo "[STEP 1] Loading variables for GitHub Pages workflow source..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
@@ -302,7 +301,7 @@ _verapol_repository_creator_page() {
         return 0
     fi
 
-    # Step 3: Check whether GitHub Pages is already configured on target repository
+    # Step 3: Check existing GitHub Pages status on target repository
     echo "[STEP 3] Checking existing GitHub Pages status on ${full_repo_str}..."
     if [[ -n "$github_tkn_id" ]]; then
         chk_page_urls="$(GH_TOKEN="$github_tkn_id" gh api "repos/${full_repo_str}/pages" --jq '.html_url // empty' 2>/dev/null || true)"
@@ -310,25 +309,25 @@ _verapol_repository_creator_page() {
         chk_page_urls="$(gh api "repos/${full_repo_str}/pages" --jq '.html_url // empty' 2>/dev/null || true)"
     fi
 
-    # Step 4: Set build_type to workflow (GitHub Actions) via PUT if active or POST if new
+    # Step 4: Update via PUT if active, or enable via POST if not yet active
     if [[ -n "$chk_page_urls" ]]; then
         echo "[STEP 4] Updating existing GitHub Pages source to '${page_bld_type}' via PUT on ${full_repo_str}..."
         if [[ -n "$github_tkn_id" ]]; then
             GH_TOKEN="$github_tkn_id" gh api -X PUT "repos/${full_repo_str}/pages" \
-                -f "build_type=${page_bld_type}" >/dev/null
+                -f "build_type=${page_bld_type}" >/dev/null || return 1
         else
             gh api -X PUT "repos/${full_repo_str}/pages" \
-                -f "build_type=${page_bld_type}" >/dev/null
+                -f "build_type=${page_bld_type}" >/dev/null || return 1
         fi
         echo "[INFO] GitHub Pages source updated to GitHub Actions (${page_bld_type}) for ${full_repo_str}."
     else
         echo "[STEP 4] Enabling GitHub Pages with '${page_bld_type}' source via POST on ${full_repo_str}..."
         if [[ -n "$github_tkn_id" ]]; then
             GH_TOKEN="$github_tkn_id" gh api -X POST "repos/${full_repo_str}/pages" \
-                -f "build_type=${page_bld_type}" >/dev/null
+                -f "build_type=${page_bld_type}" >/dev/null || return 1
         else
             gh api -X POST "repos/${full_repo_str}/pages" \
-                -f "build_type=${page_bld_type}" >/dev/null
+                -f "build_type=${page_bld_type}" >/dev/null || return 1
         fi
         echo "[INFO] GitHub Pages enabled with GitHub Actions (${page_bld_type}) for ${full_repo_str}."
     fi
@@ -336,67 +335,6 @@ _verapol_repository_creator_page() {
     return 0
 }
 
-
-# reggister team devpack ke repository
-_verapol_repository_creator_team() {
-
-    # Step 1: Load environment variables with uniform 13-character names
-    echo "[STEP 1] Loading variables to register 'devpack' team to repository..."
-    local pkg_name_vals="${PACKAG_NAMES:-}"
-    local target_organs="${TARGET_ORGAN:-}"
-    local full_repo_str="${repo_name:-${GITHUB_REPOSITORY:-}}"
-    local github_tkn_id="${GITHUB_TOKEN:-}"
-    local team_slug_val="${TEAM_SLUG_NAME:-devpack}"
-    local team_perm_lvl="${TEAM_PERM_LEVEL:-push}"
-    local chk_team_slug=""
-
-    # Step 2: Resolve full_repo_str and target_organs cleanly
-    echo "[STEP 2] Validating and resolving organization and target repository..."
-    if [[ -z "$full_repo_str" && -n "$target_organs" && -n "$pkg_name_vals" ]]; then
-        full_repo_str="${target_organs}/${pkg_name_vals}"
-    fi
-
-    if [[ -z "$target_organs" && "$full_repo_str" == */* ]]; then
-        target_organs="${full_repo_str%%/*}"
-    fi
-
-    if [[ -z "$target_organs" || -z "$full_repo_str" || "$full_repo_str" != */* ]]; then
-        echo "[WARN] Unable to resolve organization or target repository. Skipping team registration."
-        return 0
-    fi
-
-    if ! command -v gh >/dev/null 2>&1; then
-        echo "[WARN] gh CLI not available. Skipping team registration."
-        return 0
-    fi
-
-    # Step 3: Check if team exists in organization without creating it
-    echo "[STEP 3] Checking if team '${team_slug_val}' exists in ${target_organs}..."
-    if [[ -n "$github_tkn_id" ]]; then
-        chk_team_slug="$(GH_TOKEN="$github_tkn_id" gh api "orgs/${target_organs}/teams/${team_slug_val}" --jq '.slug // empty' 2>/dev/null || true)"
-    else
-        chk_team_slug="$(gh api "orgs/${target_organs}/teams/${team_slug_val}" --jq '.slug // empty' 2>/dev/null || true)"
-    fi
-
-    if [[ -z "$chk_team_slug" ]]; then
-        echo "[WARN] Team '${team_slug_val}' not found in ${target_organs}. Skipping team registration."
-        return 0
-    fi
-    echo "[INFO] Team '${chk_team_slug}' found in ${target_organs}."
-
-    # Step 4: Register team to the target repository
-    echo "[STEP 4] Registering team '${chk_team_slug}' (${team_perm_lvl}) to ${full_repo_str}..."
-    if [[ -n "$github_tkn_id" ]]; then
-        GH_TOKEN="$github_tkn_id" gh api -X PUT "orgs/${target_organs}/teams/${chk_team_slug}/repos/${full_repo_str}" \
-            -f permission="${team_perm_lvl}" >/dev/null
-    else
-        gh api -X PUT "orgs/${target_organs}/teams/${chk_team_slug}/repos/${full_repo_str}" \
-            -f permission="${team_perm_lvl}" >/dev/null
-    fi
-
-    echo "[INFO] Team '${chk_team_slug}' registered to ${full_repo_str} (permission=${team_perm_lvl})."
-    return 0
-}
 
 
 _verapol_repository_creator_data() {
@@ -513,8 +451,6 @@ verapol_repository_creator_proc() {
     _verapol_repository_creator_link
     _verapol_repository_creator_subs
     _verapol_repository_creator_page
-    _verapol_repository_creator_team
-    
 }
 
 
