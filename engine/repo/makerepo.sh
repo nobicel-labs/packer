@@ -4,52 +4,55 @@
 
 
 _verapol_repository_creator_desc() {
-    # Step 1: Load environment variables and target repository info (13-char vars)
-    echo "[STEP 1] Loading environment variables and target repository info..."
+    # Step 1: Load environment variables with uniform 13-character names
+    echo "[STEP 1] Loading variables for repository description..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
     local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
     local github_tkn_id="${GITHUB_TOKEN:-}"
     local raw_page_html="${page_data:-}"
-    local py_parse_path="${SCRIPT_DIR:-engine/repo}/parse_archpage.py"
+    local py_script_loc="${PY_PARSER_DIR:-engine/repo}/parsed-archpac.py"
     local pkg_desc_text=""
 
     # Step 2: Validate page_data, target repository, and parser script
     echo "[STEP 2] Validating page_data, target repository, and parser..."
     if [[ -z "$raw_page_html" ]]; then
-        echo "[WARN] page_data is empty. Skipping repository description update."
+        echo "[WARN] page_data is empty. Skipping description update."
         return 0
     fi
 
-    if [[ -z "$target_organs" || -z "$pkg_name_vals" ]]; then
-        echo "[ERROR] Missing TARGET_ORGAN or PACKAG_NAMES."
+    if [[ -z "$full_repo_str" || "$full_repo_str" == "/" ]]; then
+        echo "[ERROR] Missing target repository (repo_name or TARGET_ORGAN/PACKAG_NAMES)."
         return 1
     fi
 
-    if [[ ! -f "$py_parse_path" ]]; then
-        echo "[WARN] Parser script not found at ${py_parse_path}. Skipping description update."
+    if [[ ! -f "$py_script_loc" ]]; then
+        echo "[WARN] Python parser not found at ${py_script_loc}. Skipping description update."
         return 0
     fi
 
-    # Step 3: Extract Description via external Python parser
-    echo "[STEP 3] Extracting Description via ${py_parse_path} --desc..."
-    pkg_desc_text="$(printf '%s\n' "$raw_page_html" | python3 "$py_parse_path" --desc || true)"
-
-    # Step 4: Verify extracted description before updating remote repository
-    echo "[STEP 4] Validating extracted description..."
+    # Step 3: Extract description from HTML using external Python parser
+    echo "[STEP 3] Extracting description via ${py_script_loc} --desc..."
+    pkg_desc_text="$(printf '%s\n' "$raw_page_html" | python3 "$py_script_loc" --desc || true)"
     if [[ -z "$pkg_desc_text" ]]; then
         echo "[WARN] Description not found in page_data. Skipping description update."
         return 0
     fi
-    echo "[INFO] Extracted description: ${pkg_desc_text}"
+    echo "[INFO] pkg_desc_text=${pkg_desc_text}"
 
-    # Step 5: Apply description to target repository via gh CLI
-    echo "[STEP 5] Updating description on repository ${full_repo_str}..."
-    if [[ -n "$github_tkn_id" ]] && command -v gh >/dev/null 2>&1; then
-        gh repo edit "$full_repo_str" --description "$pkg_desc_text"
-    else
-        echo "[WARN] GITHUB_TOKEN or gh CLI not available. Skipping gh repo edit."
+    # Step 4: Update repository description (About section) via gh CLI
+    echo "[STEP 4] Updating description on ${full_repo_str}..."
+    if ! command -v gh >/dev/null 2>&1; then
+        echo "[WARN] gh CLI not available. Skipping description update."
+        return 0
     fi
+
+    if [[ -n "$github_tkn_id" ]]; then
+        GH_TOKEN="$github_tkn_id" gh repo edit "$full_repo_str" --description "$pkg_desc_text"
+    else
+        gh repo edit "$full_repo_str" --description "$pkg_desc_text"
+    fi
+    echo "[INFO] Description updated for ${full_repo_str}."
 
     return 0
 }
