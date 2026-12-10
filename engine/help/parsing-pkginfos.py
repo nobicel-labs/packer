@@ -154,6 +154,7 @@ def _map_repo_alias(raw_val: str) -> str:
 
 
 def _build_parser() -> argparse.ArgumentParser:
+
     parser = argparse.ArgumentParser(description="Parse Arch Linux package HTML.")
     group = parser.add_mutually_exclusive_group(required=True)
 
@@ -267,6 +268,7 @@ def main() -> int:
     field_map: dict[bool, str] = {
         args.arch: "architecture",
         args.repo: "repository",
+        args.upstream: "upstream",
         args.licenses: "license(s)",
         args.provides: "provides",
         args.replaces: "replaces",

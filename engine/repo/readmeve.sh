@@ -60,49 +60,57 @@ _verapol_repository_readme_lead() {
 
 
 _verapol_repository_readme_desc() {
-    # Step 1: Load environment variables with uniform 13-character names
-    echo "[STEP 1] Loading variables for repository description..."
-    local pkg_name_vals="${PACKAG_NAMES:-}"
-    local target_organs="${TARGET_ORGAN:-}"
-    local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
-    local github_tkn_id="${GITHUB_TOKEN:-}"
-    local raw_page_html="${page_data:-}"
-    local py_script_loc="${PY_PARSER_DIR:-engine/help}/parsing-pkginfos.py"
-    local pkg_desc_text=""
-    local desc_contents=""
+    
+    local package_names="${PACKAG_NAMES:-}"
+    local archie_models="${ARCHIE_MODEL:-x86_64}"
+    local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
 
-    # Step 2: Validate page_data, staging file, target repository, and parser script
-    echo "[STEP 2] Validating page_data, staging README, target repository, and parser..."
+    # Validate required staging file and package identifier before editing
+    echo "[STEP] Validating staging README file and package name..."
     if [[ -z "${readme_stages:-}" || ! -f "${readme_stages:-}" ]]; then
         echo "[ERROR] Staging README file is not available: ${readme_stages:-}" >&2
         return 1
     fi
 
-    if [[ -z "$raw_page_html" ]]; then
-        echo "[WARN] page_data is empty. Skipping description update."
-        return 0
-    fi
-
-    if [[ -z "$full_repo_str" || "$full_repo_str" == "/" ]]; then
-        echo "[ERROR] Missing target repository (repo_name or TARGET_ORGAN/PACKAG_NAMES)." >&2
+    if [[ -z "$package_names" ]]; then
+        echo "[ERROR] Missing required environment variable: PACKAG_NAMES." >&2
         return 1
     fi
 
-    if [[ ! -f "$py_script_loc" ]]; then
-        echo "[WARN] Python parser not found at ${py_script_loc}. Skipping description update."
-        return 0
+    # Fetch Arch Linux package HTML page (try extra, then core and multilib)
+    echo "[STEP] Fetching package info page for '${package_names}' (${archie_models})..."
+    local pkg_html_data=""
+    local pkg_repo_list=("extra" "core" "multilib")
+    local cur_repo_name
+    for cur_repo_name in "${pkg_repo_list[@]}"; do
+        local pkg_page_urls="https://archlinux.org/packages/${cur_repo_name}/${archie_models}/${package_names}/"
+        pkg_html_data="$(curl -fsSL "$pkg_page_urls" || true)"
+        if [[ -n "$pkg_html_data" ]]; then
+            echo "[STEP] Found package page in '${cur_repo_name}' repository."
+            break
+        fi
+    done
+
+    local raw_desc_text=""
+    if [[ -n "$pkg_html_data" && -f "$parser_script" ]]; then
+        echo "[STEP] Extracting package description with ${parser_script} --desc..."
+        raw_desc_text="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --desc || true)"
+        echo "[STEP] Raw --desc output: '${raw_desc_text}'"
+    else
+        echo "[WARN] Package HTML or parser script ('${parser_script}') unavailable; falling back to package name..."
     fi
 
-    # Step 3: Extract description via parsing-pkginfos.py --desc and format text
-    echo "[STEP 3] Extracting description via ${py_script_loc} --desc..."
-    pkg_desc_text="$(printf '%s\n' "$raw_page_html" | python3 "$py_script_loc" --desc || true)"
-    if [[ -z "$pkg_desc_text" && -n "$pkg_name_vals" ]]; then
-        echo "[WARN] --desc returned empty; falling back to PACKAG_NAMES."
-        pkg_desc_text="$pkg_name_vals"
+    # Fallback to package name if description is still empty
+    if [[ -z "$raw_desc_text" ]]; then
+        echo "[STEP] Description from --desc is empty; using PACKAG_NAMES as fallback source..."
+        raw_desc_text="$package_names"
     fi
 
+    # Normalize hyphens to spaces and capitalize the first character
+    echo "[STEP] Formatting description (replace '-' with spaces and capitalize)..."
     local spaced_desc_s
-    spaced_desc_s="$(printf '%s' "$pkg_desc_text" | tr '-' ' ' | sed -E 's/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+    spaced_desc_s="$(printf '%s' "$raw_desc_text" | tr '-' ' ' | sed -E 's/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+    local desc_contents
     desc_contents="$(printf '%s' "$spaced_desc_s" | awk '{
         if (length($0) > 0) {
             first = toupper(substr($0, 1, 1))
@@ -111,21 +119,20 @@ _verapol_repository_readme_desc() {
         }
     }')"
 
-    # Step 4: Replace [PACKAGE_DESCRIPTION] placeholder or append description to staging README
-    echo "[STEP 4] Writing formatted description ('${desc_contents}') into ${readme_stages}..."
-    local updated_tmp_s="${readme_stages}.tmp"
-    local escaped_desc_s
-    escaped_desc_s="$(printf '%s' "$desc_contents" | sed 's/[&|]/\\&/g')"
+    # Replace **[PACKAGE_DESCRIPTION]** natively in Bash
+    echo "[STEP] Writing formatted description ('${desc_contents}') into ${readme_stages}..."
+    local readme_raw_s
+    readme_raw_s="$(<"$readme_stages")"
+    local target_mark="**[PACKAGE_DESCRIPTION]**"
+    local repl_string="**${desc_contents}**"
 
-    if grep -q '\[PACKAGE_DESCRIPTION\]' "$readme_stages"; then
-        sed "s|\[PACKAGE_DESCRIPTION\]|${escaped_desc_s}|g" "$readme_stages" > "$updated_tmp_s"
+    if [[ "$readme_raw_s" == *"$target_mark"* ]]; then
+        readme_raw_s="${readme_raw_s//"$target_mark"/"$repl_string"}"
+        printf '%s\n' "$readme_raw_s" > "$readme_stages"
     else
-        {
-            cat "$readme_stages"
-            printf '\n%s\n' "$desc_contents"
-        } > "$updated_tmp_s"
+        echo "[WARN] Exact '${target_mark}' not found in ${readme_stages}; appending bold description..."
+        printf '%s\n\n%s\n' "$readme_raw_s" "$repl_string" > "$readme_stages"
     fi
-    mv "$updated_tmp_s" "$readme_stages"
 
     export desc_contents
     return 0
@@ -258,7 +265,7 @@ _verapol_repository_readme_talk() {
 
     # Build target discussion forum URL using the organization name
     echo "[STEP] Building discussion forum URL for organization '${organ_targets}'..."
-    local forum_trk_url="https://github.com/${organ_targets}/discussions"
+    local forum_trk_url="https://github.com/${organ_targets}/tracker/discussion"
     echo "[STEP] Resolved discussion forum URL: ${forum_trk_url}"
 
     # Replace URL inside [![Forum](...)](https://github.com/[organization_name]/tracker/discussion) while keeping badge content intact
