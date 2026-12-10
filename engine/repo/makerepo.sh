@@ -279,6 +279,71 @@ _verapol_repository_creator_subs() {
 }
 
 
+_verapol_repository_creator_page() {
+    
+    # Step 1: Load environment variables with uniform 13-character names
+    echo "[STEP 1] Loading variables for repository GitHub Pages..."
+    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local target_organs="${TARGET_ORGAN:-}"
+    local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
+    local github_tkn_id="${GITHUB_TOKEN:-}"
+    local page_src_brn="${PAGES_BRANCH:-gh-pages}"
+    local page_src_pth="${PAGES_PATH:-/}"
+    local page_bld_type="${PAGES_BUILD_TYPE:-workflow}"
+    local chk_page_urls=""
+
+    # Step 2: Validate required target repository variable and gh CLI
+    echo "[STEP 2] Validating target repository and gh CLI..."
+    if [[ -z "$full_repo_str" || "$full_repo_str" == "/" ]]; then
+        echo "[WARN] Missing target repository. Skipping GitHub Pages setup."
+        return 0
+    fi
+
+    if ! command -v gh >/dev/null 2>&1; then
+        echo "[WARN] gh CLI not available. Skipping GitHub Pages setup."
+        return 0
+    fi
+
+    # Step 3: Check if GitHub Pages is already enabled on target repository
+    echo "[STEP 3] Checking existing GitHub Pages configuration on ${full_repo_str}..."
+    if [[ -n "$github_tkn_id" ]]; then
+        chk_page_urls="$(GH_TOKEN="$github_tkn_id" gh api "repos/${full_repo_str}/pages" --jq '.html_url // empty' 2>/dev/null || true)"
+    else
+        chk_page_urls="$(gh api "repos/${full_repo_str}/pages" --jq '.html_url // empty' 2>/dev/null || true)"
+    fi
+
+    if [[ -n "$chk_page_urls" ]]; then
+        echo "[INFO] GitHub Pages already enabled on ${full_repo_str}: ${chk_page_urls}"
+        return 0
+    fi
+
+    # Step 4: Enable GitHub Pages via GitHub REST API
+    echo "[STEP 4] Enabling GitHub Pages on ${full_repo_str} (build_type=${page_bld_type})..."
+    if [[ "$page_bld_type" == "workflow" ]]; then
+        if [[ -n "$github_tkn_id" ]]; then
+            GH_TOKEN="$github_tkn_id" gh api -X POST "repos/${full_repo_str}/pages" \
+                -f build_type="workflow" >/dev/null
+        else
+            gh api -X POST "repos/${full_repo_str}/pages" \
+                -f build_type="workflow" >/dev/null
+        fi
+    else
+        if [[ -n "$github_tkn_id" ]]; then
+            GH_TOKEN="$github_tkn_id" gh api -X POST "repos/${full_repo_str}/pages" \
+                -f "source[branch]=${page_src_brn}" \
+                -f "source[path]=${page_src_pth}" >/dev/null
+        else
+            gh api -X POST "repos/${full_repo_str}/pages" \
+                -f "source[branch]=${page_src_brn}" \
+                -f "source[path]=${page_src_pth}" >/dev/null
+        fi
+    fi
+
+    echo "[INFO] GitHub Pages enabled for ${full_repo_str}."
+    return 0
+}
+
+
 _verapol_repository_creator_data() {
     # Step 1: Load target environment variables with uniform 13-character variable names
     echo "[STEP 1] Loading package name, architecture, and target URL..."
@@ -392,6 +457,7 @@ verapol_repository_creator_proc() {
     _verapol_repository_creator_tags
     _verapol_repository_creator_link
     _verapol_repository_creator_subs
+    _verapol_repository_creator_page
 }
 
 
