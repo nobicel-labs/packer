@@ -324,6 +324,8 @@ _verapol_repository_readme_pack() {
         sign_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --sig-date || true)"
     fi
 
+    main_info_v=$(gh api "/orgs/${TARGET_ORGAN}/members?role=admin" --paginate --jq '.[].login')
+
     # Log extracted values for debugging
     echo "[STEP] Parsed values -> ARCH='${arch_info_v}', REPO='${repo_info_v}', UPST='${upst_info_v}', LICE='${lice_info_v}', MAIN='${main_info_v}'"
     echo "[STEP] Parsed values -> SIZE='${size_info_v}', INST='${inst_info_v}', LAST='${last_info_v}', UPDT='${updt_info_v}', SIGN='${sign_info_v}'"
