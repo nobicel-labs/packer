@@ -59,6 +59,11 @@ on:
         required: false
         default: ""
         type: string
+      cooler_timer:
+        description: "Cooldown"
+        required: false
+        default: ""
+        type: string
       custom_users:
         description: "Author Name"
         required: false
@@ -198,6 +203,7 @@ jobs:
       CUSTOM_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
+      COOLER_TIMER: ${{ inputs.cooler_timer  || '2' }}
       RELASE_FORCE: ${{ inputs.force_release || 'false' }}
       PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
       MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
@@ -224,8 +230,8 @@ jobs:
 
           gh workflow run taskrun-repocooler.yml \
             --repo "${GITHUB_REPOSITORY}" \
-            -f wait_minutes="5" \
             -f ref="${GITHUB_REF_NAME}" \
             -f inputs_json="$PAYLOAD_JSON" \
+            -f wait_minutes="${COOLER_TIMER}" \
             -f workflow_file="taskrun-repomaker.yml" \
             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"

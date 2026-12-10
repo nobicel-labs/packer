@@ -9,10 +9,8 @@ verapol_source_repository_pools() {
 
     local target_paths="$1"
     local pack_listess="$2"
-    local repo_listess="${3:-}"
     local temp_folders=""
     local pack_filters=""
-    local repo_filters=""
     local target_lists=""
     local package_item=""
     local create_count="0"
@@ -22,7 +20,6 @@ verapol_source_repository_pools() {
 
     temp_folders="$(mktemp -d)"
     pack_filters="${temp_folders}/packs.norm"
-    repo_filters="${temp_folders}/repos.norm"
     target_lists="${temp_folders}/create.list"
 
     printf '%s\n' "$pack_listess" \
@@ -30,18 +27,11 @@ verapol_source_repository_pools() {
         | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' \
         | LC_ALL=C sort -u > "$pack_filters"
 
-    printf '%s\n' "$repo_listess" \
-        | tr -d '\r' \
-        | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' \
-        | LC_ALL=C sort -u > "$repo_filters"
-
-    # Keep only packages in pack_listess that are not yet registered in repo_listess
-    comm -23 "$pack_filters" "$repo_filters" > "$target_lists"
+    cp "$pack_filters" "$target_lists"
     mapfile -t new_packages < "$target_lists"
 
     echo "--[Pool Filter] - Target: ${target_paths}"
     echo "Total normalized packs : $(wc -l < "$pack_filters")"
-    echo "Total registered repos : $(wc -l < "$repo_filters")"
     echo "Pending new repos      : ${#new_packages[@]}"
 
     create_count="${#new_packages[@]}"
@@ -49,12 +39,12 @@ verapol_source_repository_pools() {
     if [[ "${#new_packages[@]}" -eq 0 ]]; then
         create_skips="true"
         create_repos=""
-        echo "All packages in pack_listess are already registered in repo_listess. No new repositories to create."
+        echo "No packages found in pack_listess to process."
     else
         create_skips="false"
         create_repos="$(printf '%s\n' "${new_packages[@]}")"
 
-        echo "Packages queued for new repository creation:"
+        echo "Packages queued for processing:"
         for package_item in "${new_packages[@]}"; do
             echo "  - ${package_item}"
         done
@@ -78,6 +68,9 @@ verapol_source_repository_pools() {
 
     return 0
 }
+```[cite: 6, 7]
+
+Pastikan juga pemanggilan `verapol_source_repository_pools "$target_paths" "$packs_lister"` di `verapol_source_repository_lists` tidak lagi menyertakan argumen ketiga[cite: 6, 7]. Ada bagian lain di `repository-prebuild.sh` yang ingin dirapikan?
 
 
 verapol_source_repository_lists() {
