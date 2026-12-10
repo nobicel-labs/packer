@@ -82,8 +82,8 @@ _verapol_repository_readme_desc() {
     fi
 
     # Step 3: Extract description from HTML using external Python parser
-    echo "[STEP 3] Extracting description via ${py_script_loc} --desc..."
-    raw_desc_s="$(printf '%s\n' "$raw_page_html" | python3 "$py_script_loc" --desc || true)"
+    echo "[STEP 3] Extracting description via ${parser_script} --desc..."
+    raw_desc_s="$(printf '%s\n' "$raw_page_html" | python3 "$parser_script" --desc || true)"
     if [[ -z "$raw_desc_s" ]]; then
         echo "[WARN] Description not found in page_data. Skipping description update."
         return 0
