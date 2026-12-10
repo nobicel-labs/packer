@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
-# Create Repository Directory on target repository
+# Create Repository Directory on target repositories
 
 
 _verapol_repository_creator_desc() {
