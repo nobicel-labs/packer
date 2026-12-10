@@ -10,7 +10,7 @@ on:
       wait_minutes:
         description: "Minutes to wait before dispatching target workflow"
         required: true
-        default: "5"
+        default: "3"
       ref:
         description: "Git ref (branch/tag) to dispatch workflow on"
         required: false
