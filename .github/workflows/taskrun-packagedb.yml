@@ -58,7 +58,6 @@ on:
         default: "source"
         type: string
 
-
 permissions:
   contents: write
 
@@ -69,7 +68,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
-    
+
       - name: Generate Package list
         shell: bash
         env:
@@ -80,30 +79,22 @@ jobs:
           TARGET_REPOS: ${{ inputs.custom_source }}
           COMMIT_REPOS: ${{ inputs.commit_change }}
           ARCHIE_MODEL: ${{ inputs.archie_models }}
+          PACKAGE_GROUP: ${{ inputs.package_group }}
           TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
           TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
           TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
         run: |
+          set -euo pipefail
           pacman -Syu --noconfirm --needed bash ca-certificates coreutils git grep pacman pacman-contrib tar tree
 
-          # source data
           tree -a engine
 
-          # load engine source 
-          echo "[Runner Step 1] - Load Engine Source"
-          source engine/help/telegram-notifier.sh
+          chmod +x engine/main/taskrun-packagedb.sh
+
+          if [[ -f engine/help/telegram-notifier.sh ]]; then
+            source engine/help/telegram-notifier.sh
+          fi
           source engine/main/taskrun-packagedb.sh
 
-          # prepare engine source 
-          echo "[Runner Step 2] - Preparing Engine Source"
-          chmod +x engine/main/taskrun-packagedb.sh
           mkdir -p /tmp/verapol-out
-
-          # upload database to target directory
-          echo "[Runner Step 3] - Preparing Refine Lister"
-          verapol_source_archlinux_checks
-          verapol_source_repolinux_checks
-          
-
-
-
+          verapol_source_databases_checks

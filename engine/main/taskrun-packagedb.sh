@@ -18,12 +18,12 @@ verapol_source_repolinux_baseed() {
 verapol_source_repolinux_checks() {
 
     local -a candidates=()
-    local distro_organ="${DISTRO_ORGAN:-}"
+    local target_organ="${TARGET_ORGAN:-}"
     local custom_organ="${CUSTOM_ORGAN:-}"
-    local custom_repos="${CUSTOM_REPOS:-}"
+    local target_repos="${TARGET_REPOS:-}"
     local owners_repos="${OWNERS_REPOS:-}"
     local github_token="${GITHUB_TOKEN:-}"
-    local distro_files="$custom_repos/based.txt"
+    local distro_files="${target_repos}/based.txt"
     local target_finds="${distro_files#/}"
     local search_paths=""
     local distro_packs=""
@@ -32,22 +32,22 @@ verapol_source_repolinux_checks() {
 
     # 1. distros_target + main_repository
     echo "--[Step 1] - Pool Condition 1"
-    if [[ -n "$distro_organ" && -n "$custom_repos" ]]; then
-        candidates+=("${distro_organ}/${custom_repos}")
+    if [[ -n "$target_organ" && -n "$target_repos" ]]; then
+        candidates+=("${target_organ}/${target_repos}")
     fi
 
-    if [[ -n "$distro_organ" ]]; then
-        candidates+=("${distro_organ}/${distro_organ}.github.io")
+    if [[ -n "$target_organ" ]]; then
+        candidates+=("${target_organ}/${target_organ}.github.io")
     fi
 
-    if [[ -n "$distro_organ" ]]; then
-        candidates+=("${distro_organ}/packers")
+    if [[ -n "$target_organ" ]]; then
+        candidates+=("${target_organ}/packers")
     fi
 
     # 2. custom_target + main_repository
     echo "--[Step 2] - Pool Condition 2"
-    if [[ -n "$custom_organ" && -n "$custom_repos" ]]; then
-        candidates+=("${custom_organ}/${custom_repos}")
+    if [[ -n "$custom_organ" && -n "$target_repos" ]]; then
+        candidates+=("${custom_organ}/${target_repos}")
     fi
 
     if [[ -n "$custom_organ" ]]; then
@@ -60,8 +60,8 @@ verapol_source_repolinux_checks() {
 
     # 3. current organization/user + main_repository
     echo "--[Step 3] - Pool Condition 3"
-    if [[ -n "$owners_repos" && -n "$custom_repos" ]]; then
-        candidates+=("${owners_repos}/${custom_repos}")
+    if [[ -n "$owners_repos" && -n "$target_repos" ]]; then
+        candidates+=("${owners_repos}/${target_repos}")
     fi
 
     if [[ -n "$owners_repos" ]]; then
@@ -90,7 +90,7 @@ verapol_source_repolinux_checks() {
 
     if [[ -z "$target_paths" ]]; then
         echo "--[Step 5] - Sending Error Notification"
-        local fail_actor="${owners_repos:-${custom_organ:-${distro_organ:-unknown}}}"
+        local fail_actor="${owners_repos:-${custom_organ:-${target_organ:-unknown}}}"
         local fail_title="${fail_actor} SOURCE BUILD FAILED"
         local list_pools="${candidates[*]:-none}"
         local fail_body
@@ -128,6 +128,7 @@ verapol_source_repolinux_checks() {
     printf '%s\n' "$distro_items"
 
     verapol_source_repolinux_baseed "$target_paths" "$distro_items"
+    verapol_source_archlinux_checks "$target_paths"
 }
 
 
@@ -171,8 +172,8 @@ verapol_source_archlinux_corest() {
         target_repo="$PAGES_REPO"
     elif [[ "$target_path" == *.github.io ]]; then
         target_repo="$target_path"
-    elif [[ -n "${DISTRO_ORGAN:-}" ]]; then
-        target_repo="${DISTRO_ORGAN}/${DISTRO_ORGAN}.github.io"
+    elif [[ -n "${TARGET_ORGAN:-}" ]]; then
+        target_repo="${TARGET_ORGAN}/${TARGET_ORGAN}.github.io"
     elif [[ -n "$target_path" ]]; then
         source_path="${target_path%%/*}"
         target_repo="${source_path}/${source_path}.github.io"
@@ -319,8 +320,8 @@ verapol_source_archlinux_auxile() {
         target_repo="$PAGES_REPO"
     elif [[ "$target_path" == *.github.io ]]; then
         target_repo="$target_path"
-    elif [[ -n "${DISTRO_ORGAN:-}" ]]; then
-        target_repo="${DISTRO_ORGAN}/${DISTRO_ORGAN}.github.io"
+    elif [[ -n "${TARGET_ORGAN:-}" ]]; then
+        target_repo="${TARGET_ORGAN}/${TARGET_ORGAN}.github.io"
     elif [[ -n "$target_path" ]]; then
         source_path="${target_path%%/*}"
         target_repo="${source_path}/${source_path}.github.io"
@@ -430,15 +431,16 @@ verapol_source_archlinux_auxile() {
 }
 
 
-verapol_source_archlinux_checks() {
+verapol_source_databases_checks() {
 
+    local fallback_repo="${1:-}"
     local -a candidates=()
-    local distro_organ="${DISTRO_ORGAN:-}"
+    local target_organ="${TARGET_ORGAN:-}"
     local custom_organ="${CUSTOM_ORGAN:-}"
-    local custom_repos="${CUSTOM_REPOS:-}"
+    local target_repos="${TARGET_REPOS:-}"
     local owners_repos="${OWNERS_REPOS:-}"
     local github_token="${GITHUB_TOKEN:-}"
-    local distro_files="$custom_repos/refine.txt"
+    local distro_files="${target_repos}/refine.txt"
     local target_finds="${distro_files#/}"
     local search_paths=""
     local distro_packs=""
@@ -447,45 +449,18 @@ verapol_source_archlinux_checks() {
 
     # 1. distros_target + main_repository
     echo "--[Step 1] - Pool Condition 1"
-    if [[ -n "$distro_organ" && -n "$custom_repos" ]]; then
-        candidates+=("${distro_organ}/${custom_repos}")
+    if [[ -n "$target_organ" && -n "$target_repos" ]]; then
+        candidates+=("${target_organ}/${target_repos}")
     fi
 
-    if [[ -n "$distro_organ" ]]; then
-        candidates+=("${distro_organ}/${distro_organ}.github.io")
+    if [[ -n "$target_organ" ]]; then
+        candidates+=("${target_organ}/${target_organ}.github.io")
     fi
 
-    if [[ -n "$distro_organ" ]]; then
-        candidates+=("${distro_organ}/packers")
+    if [[ -n "$target_organ" ]]; then
+        candidates+=("${target_organ}/packers")
     fi
 
-    # 2. custom_target + main_repository
-    echo "--[Step 2] - Pool Condition 2"
-    if [[ -n "$custom_organ" && -n "$custom_repos" ]]; then
-        candidates+=("${custom_organ}/${custom_repos}")
-    fi
-
-    if [[ -n "$custom_organ" ]]; then
-        candidates+=("${custom_organ}/${custom_organ}.github.io")
-    fi
-
-    if [[ -n "$custom_organ" ]]; then
-        candidates+=("${custom_organ}/packers")
-    fi
-
-    # 3. current organization/user + main_repository
-    echo "--[Step 3] - Pool Condition 3"
-    if [[ -n "$owners_repos" && -n "$custom_repos" ]]; then
-        candidates+=("${owners_repos}/${custom_repos}")
-    fi
-
-    if [[ -n "$owners_repos" ]]; then
-        candidates+=("${owners_repos}/${owners_repos}.github.io")
-    fi
-
-    if [[ -n "$owners_repos" ]]; then
-        candidates+=("${owners_repos}/packers")
-    fi
 
     echo "--[Step 4] - Validation Pool Resource"
     for search_paths in "${candidates[@]}"; do
@@ -503,9 +478,14 @@ verapol_source_archlinux_checks() {
         fi
     done
 
+    if [[ -z "$target_paths" && -n "$fallback_repo" ]]; then
+        target_paths="$fallback_repo"
+        echo "Using fallback repository for refine.txt: ${target_paths}"
+    fi
+
     if [[ -z "$target_paths" ]]; then
         echo "--[Step 5] - Sending Error Notification"
-        local fail_actor="${owners_repos:-${custom_organ:-${distro_organ:-unknown}}}"
+        local fail_actor="${owners_repos:-${custom_organ:-${target_organ:-unknown}}}"
         local fail_title="${fail_actor} SOURCE BUILD FAILED"
         local list_pools="${candidates[*]:-none}"
         local fail_body
@@ -530,11 +510,11 @@ verapol_source_archlinux_checks() {
     refine_items=$(curl -fsSL \
         -H "Accept: application/vnd.github.raw+json" \
         ${github_token:+-H "Authorization: Bearer ${github_token}"} \
-        "https://api.github.com/repos/${target_paths}/contents/${target_finds}")
+        "https://api.github.com/repos/${target_paths}/contents/${target_finds}" 2>/dev/null || true)
 
     if [[ -z "${refine_items//[[:space:]]/}" ]]; then
-        echo "::error::Target file (${distro_files}) in ${target_paths} is empty." >&2
-        return 1
+        echo "::warning::Target file (${distro_files}) in ${target_paths} is empty or not found; continuing with empty filter list." >&2
+        refine_items=""
     fi
 
     echo "--[Step 6] - Refine Environment Registration"
