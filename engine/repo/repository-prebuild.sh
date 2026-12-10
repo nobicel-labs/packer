@@ -31,8 +31,8 @@ verapol_source_repository_pools() {
     mapfile -t new_packages < "$target_lists"
 
     echo "--[Pool Filter] - Target: ${target_paths}"
-    echo "Total normalized packs : $(wc -l < "$pack_filters")"
-    echo "Pending new repos      : ${#new_packages[@]}"
+    echo "Total Package : $(wc -l < "$pack_filters")"
+    echo "Pending repos : ${#new_packages[@]}"
 
     create_count="${#new_packages[@]}"
 
