@@ -25,15 +25,14 @@ def _clean_pkg_name(raw_text: str) -> str:
     text = re.sub(r"\s+", " ", html.unescape(raw_text)).strip()
     if not text or text.startswith("("):
         return ""
-    # Buang deskripsi opsional setelah titik dua, misal "python-pillow: image processing" -> "python-pillow"
     if ":" in text and not text.startswith("http"):
         text = text.split(":", 1)[0].strip()
-    # Buang constraint versi, misal "glibc>=2.38" atau "glibc >= 2.38" -> "glibc"
     text = re.split(r"\s*(?:>=|<=|!=|=|>|<)\s*", text, maxsplit=1)[0].strip()
     return text
 
 
 def _slice_block_by_id(raw_html: str, block_id: str) -> str:
+    # Cocokkan elemen apa pun (ul, div, section, dll.) yang memiliki id="pkgdepslist" atau id="pkgreqs"
     pat = re.compile(
         rf"""<([a-zA-Z0-9:-]+)\b[^>]*\bid=["']{re.escape(block_id)}["'][^>]*>""",
         re.IGNORECASE,
@@ -61,33 +60,31 @@ def _slice_block_by_id(raw_html: str, block_id: str) -> str:
             if t_name == tag_name:
                 depth += 1
 
-    return raw_html[pos : pos + 150000]
+    return raw_html[pos : pos + 200000]
 
 
-def _extract_links_from_html(chunk_html: str) -> list[str]:
+def _extract_from_li_list(chunk_html: str) -> list[str]:
     items: list[str] = []
     seen: set[str] = set()
 
-    for inner in re.findall(r"(?is)<a\b[^>]*>(.*?)</a>", chunk_html):
-        plain = re.sub(r"(?is)<[^>]+>", " ", inner)
-        name = _clean_pkg_name(plain)
-        # Abaikan link navigasi/anchor internal atau eksternal non-paket
-        if not name or name.startswith("#") or name.lower() in {"pgp", "sig", "source", "arch linux"}:
-            continue
-        if name not in seen:
-            seen.add(name)
-            items.append(name)
-
-    if items:
-        return items
-
     for li_inner in re.findall(r"(?is)<li\b[^>]*>(.*?)</li>", chunk_html):
-        plain = re.sub(r"(?is)<[^>]+>", " ", li_inner)
-        first_tok = plain.split()[0] if plain.split() else ""
-        name = _clean_pkg_name(first_tok)
-        if name and name not in seen:
-            seen.add(name)
-            items.append(name)
+        # Ambil nama paket dari tag <a ...> di dalam <li>
+        anchors = re.findall(r"(?is)<a\b[^>]*>(.*?)</a>", li_inner)
+        if anchors:
+            for a_inner in anchors:
+                plain = re.sub(r"(?is)<[^>]+>", " ", a_inner)
+                name = _clean_pkg_name(plain)
+                if name and not name.startswith("#") and name not in seen:
+                    seen.add(name)
+                    items.append(name)
+        else:
+            # Jika tidak ada <a>, ambil teks sebelum operator versi (=, >=, dll.)
+            plain = re.sub(r"(?is)<[^>]+>", " ", html.unescape(li_inner))
+            plain = re.sub(r"\s+", " ", plain).strip()
+            name = _clean_pkg_name(plain)
+            if name and name not in seen:
+                seen.add(name)
+                items.append(name)
 
     return items
 
@@ -102,9 +99,8 @@ def extract_section_items(raw_html: str, block_id: str, label_key: str) -> list[
 
     aliases = _LABEL_ALIASES.get(label_key, {label_key})
 
-    # Potong berdasarkan heading/label section di dalam blok
     marker_re = re.compile(
-        r"(?is)(<(?:h[1-6]|dt|summary|p|div|span|strong|b)\b[^>]*>.*?</(?:h[1-6]|dt|summary|p|div|span|strong|b)>)",
+        r"(?is)(<(?:h[1-6]|dt|summary|p|div|span|strong|b|li)\b[^>]*>.*?</(?:h[1-6]|dt|summary|p|div|span|strong|b|li)>)",
         re.IGNORECASE,
     )
 
@@ -121,18 +117,19 @@ def extract_section_items(raw_html: str, block_id: str, label_key: str) -> list[
         norm_text = re.sub(r"\s+", " ", plain_text).strip().lower()
         norm_no_count = re.sub(r"\s*\([^)]*\)\s*$", "", norm_text).rstrip(":").strip()
 
-        is_heading_like = bool(
-            re.match(r"^<(?:h[1-6]|dt|summary)\b", stripped, re.IGNORECASE)
-            or (
-                re.match(r"^<(?:p|div|span|strong|b)\b", stripped, re.IGNORECASE)
-                and "<a " not in stripped.lower()
-                and "<ul" not in stripped.lower()
-                and "<li" not in stripped.lower()
-                and len(norm_no_count) <= 45
-            )
-        )
+        # Deteksi baris/elemen header section (misal "Dependencies (5):", "Make Dependencies:", dll.)
+        is_section_header = False
+        if re.match(r"^<(?:h[1-6]|dt|summary)\b", stripped, re.IGNORECASE):
+            is_section_header = True
+        elif re.match(r"^<(?:p|div|span|strong|b)\b", stripped, re.IGNORECASE):
+            if "<a " not in stripped.lower() and "<ul" not in stripped.lower() and len(norm_no_count) <= 45:
+                is_section_header = True
+        elif re.match(r"^<li\b", stripped, re.IGNORECASE):
+            # Jika <li> bukan item paket (tidak ada '=' / versi dan teksnya cocok dengan nama section)
+            if "<a " not in stripped.lower() and "=" not in norm_text and len(norm_no_count) <= 45:
+                is_section_header = True
 
-        if is_heading_like and norm_no_count:
+        if is_section_header and norm_no_count:
             if norm_no_count in aliases or any(norm_no_count.startswith(a + " ") for a in aliases):
                 active = True
                 collected = []
@@ -154,11 +151,11 @@ def extract_section_items(raw_html: str, block_id: str, label_key: str) -> list[
         if active:
             collected.append(part)
 
-    # Jika tidak ada pemecah section (misal blok #pkgreqs hanya berisi satu daftar Required By)
-    if not collected and block_id == "pkgreqs":
+    # Jika di dalam blok tidak ada sub-heading terpisah (misal #pkgreqs atau #pkgdepslist langsung berisi <li>)
+    if not collected:
         collected = [block_html]
 
-    return _extract_links_from_html("".join(collected))
+    return _extract_from_li_list("".join(collected))
 
 
 def _build_parser() -> argparse.ArgumentParser:
