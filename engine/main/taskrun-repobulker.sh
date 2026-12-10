@@ -172,6 +172,7 @@ verapol_source_repo_skip_run() {
 }
 
 verapol_source_repo_pack_run() {
+    
     local STATE_FOLDER="${STATE_FOLDER:-/tmp/verapol-repobulker}"
     local BASED_TARGET="${BASED_TARGET:-${STATE_FOLDER}/based.list}"
     local BASED_MARKED="${BASED_MARKED:-${STATE_FOLDER}/based.done}"
@@ -186,7 +187,7 @@ verapol_source_repo_pack_run() {
     mkdir -p "$STATE_FOLDER"
 
     if [[ -f "$BASED_MARKED" && -f "$BASED_TARGET" ]]; then
-    
+
         clean_list_v=$(cat "$BASED_TARGET")
     else
 
@@ -210,6 +211,7 @@ verapol_source_repo_pack_run() {
 }
 
 verapol_source_repo_pool_run() {
+
     local STATE_FOLDER="${STATE_FOLDER:-/tmp/verapol-repobulker}"
     local POOLS_TARGET="${POOLS_TARGET:-${STATE_FOLDER}/pooler.list}"
     local POOLS_MARKED="${POOLS_MARKED:-${STATE_FOLDER}/pooler.done}"
