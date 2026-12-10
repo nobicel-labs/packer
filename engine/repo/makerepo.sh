@@ -4,6 +4,7 @@
 
 
 _verapol_repository_creator_desc() {
+
     # Step 1: Load environment variables with uniform 13-character names
     echo "[STEP 1] Loading variables for repository description..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
@@ -59,34 +60,62 @@ _verapol_repository_creator_desc() {
 
 
 _verapol_repository_creator_rels() {
-    # Step 1: Load variables with uniform 13-character names
+    # Step 1: Load environment variables with uniform 13-character names
     echo "[STEP 1] Loading variables for repository releases..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
     local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
     local github_tkn_id="${GITHUB_TOKEN:-}"
+    local raw_list_data="${COMPILE_LIST:-}"
+    local chk_item_name=""
+    local is_pkg_listed=0
 
-    # Step 2: Validate target repository and enable releases feature
-    echo "[STEP 2] Validating target repository ${full_repo_str}..."
-    if [[ -z "$full_repo_str" ]]; then
-        echo "[WARN] Missing target repository. Skipping release enablement."
+    # Step 2: Validate required repository and package variables
+    echo "[STEP 2] Validating target repository and package name..."
+    if [[ -z "$full_repo_str" || "$full_repo_str" == "/" || -z "$pkg_name_vals" ]]; then
+        echo "[WARN] Missing target repository or PACKAG_NAMES. Skipping release setup."
         return 0
     fi
 
-    # Step 3: Enable GitHub Releases on target repository via gh CLI
-    echo "[STEP 3] Enabling releases on ${full_repo_str}..."
-    if [[ -n "$github_tkn_id" ]] && command -v gh >/dev/null 2>&1; then
-        gh api -X PATCH "repos/${full_repo_str}" -f has_releases=true >/dev/null 2>&1 || true
-        echo "[INFO] Releases enabled for ${full_repo_str}."
-    else
-        echo "[WARN] GITHUB_TOKEN or gh CLI not available. Skipping release enablement."
+    # Step 3: Check whether PACKAG_NAMES exists in COMPILE_LIST
+    echo "[STEP 3] Checking if '${pkg_name_vals}' exists in COMPILE_LIST..."
+    if [[ -n "$raw_list_data" ]]; then
+        while IFS= read -r chk_item_name; do
+            chk_item_name="${chk_item_name#"${chk_item_name%%[![:space:]]*}"}"
+            chk_item_name="${chk_item_name%"${chk_item_name##*[![:space:]]}"}"
+            if [[ -n "$chk_item_name" && "$chk_item_name" == "$pkg_name_vals" ]]; then
+                is_pkg_listed=1
+                break
+            fi
+        done < <(printf '%s\n' "$raw_list_data" | tr ',;' '\n' | tr -s '[:space:]' '\n')
     fi
+
+    if [[ "$is_pkg_listed" -eq 0 ]]; then
+        echo "[INFO] '${pkg_name_vals}' not found in COMPILE_LIST. Skipping release creation."
+        return 0
+    fi
+    echo "[INFO] '${pkg_name_vals}' found in COMPILE_LIST. Release creation enabled."
+
+    # Step 4: Enable releases on target repository via gh CLI
+    echo "[STEP 4] Enabling releases on ${full_repo_str}..."
+    if ! command -v gh >/dev/null 2>&1; then
+        echo "[WARN] gh CLI not available. Skipping release setup."
+        return 0
+    fi
+
+    if [[ -n "$github_tkn_id" ]]; then
+        GH_TOKEN="$github_tkn_id" gh repo edit "$full_repo_str" --enable-releases
+    else
+        gh repo edit "$full_repo_str" --enable-releases
+    fi
+    echo "[INFO] Releases enabled for ${full_repo_str}."
 
     return 0
 }
 
 
 _verapol_repository_creator_tags() {
+
     # Step 1: Load environment variables with uniform 13-character names
     echo "[STEP 1] Loading variables for repository topics..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
