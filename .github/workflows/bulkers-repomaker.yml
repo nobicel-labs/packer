@@ -184,7 +184,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: 1. Cloning Packbox
+      - name: 1. Cloning Posture
         id: step_clone
         run: |
           set -euo pipefail
