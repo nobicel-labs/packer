@@ -1,4 +1,4 @@
-name: Update Repository Database
+name: Package Repository Database
 
 on:
   workflow_dispatch:
@@ -78,12 +78,12 @@ jobs:
 
           tree -a engine
 
-          chmod +x engine/main/taskrun-packagedb.sh
+          chmod +x engine/pack/database.sh
 
           if [[ -f engine/help/telegram-notifier.sh ]]; then
             source engine/help/telegram-notifier.sh
           fi
-          source engine/main/taskrun-packagedb.sh
+          source engine/pack/database.sh
 
           mkdir -p /tmp/verapol-out
           verapol_source_databases_builds
