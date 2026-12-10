@@ -56,3 +56,20 @@ Server = https://mirror.hackingandmacking.com/archlinux/extra/os/$arch
 Server = https://mirror.23m.com/archlinux/extra/os/$arch
 Server = https://archlinux.za.mirror.pkgbuild.com/extra/os/$arch
 ```
+
+
+## Testing Method
+
+```
+sudo pacman -Syy
+```
+
+
+```
+sudo pacman -Syu
+```
+
+
+```
+sudo pacman -S <package>
+```
