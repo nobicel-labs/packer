@@ -5,13 +5,13 @@
 set -euo pipefail
 
 # General Guide:
-# - Every variable identifier in this script uses strictly 12 lowercase letters.
+# - Every variable identifier in this script is strictly 12 lowercase letters.
 # - Every function identifier matches the exact character length of the original declaration.
-# - Built for idempotent, native Bash execution inside GitHub Actions runners without exiting on index collisions.
+# - Built for idempotent, native Bash execution inside GitHub Actions runners.
 
 _verapol_repository_creator_data() {
     # General Guide: Fetch and cache HTML package metadata from Arch Linux packages page.
-    # Declare local variables for package slug, architecture, target URL, and HTML buffer.
+    # Initialize local variables for package slug, architecture, target URL, and HTML buffer.
     local pkgnamevalue="${PACKAG_NAMES:-}"
     local archmodelval="${ARCHIE_MODEL:-x86_64}"
     local pkgurltarget="https://archlinux.org/packages/extra/${archmodelval}/${pkgnamevalue}/"
@@ -42,7 +42,7 @@ _verapol_repository_creator_desc() {
     local metadesctext=""
     local payloadjsonb=""
 
-    # Parse meta description content from cached HTML response.
+    # Parse meta description attribute from cached HTML response.
     if [[ -n "${pkghtmlcache:-}" ]]; then
         metadesctext="$(printf '%s\n' "$pkghtmlcache" \
             | sed -n 's/.*<meta name="description" content="\([^"]*\)".*/\1/p' \
@@ -124,37 +124,21 @@ _verapol_repository_creator_link() {
 }
 
 _verapol_repository_creator_make() {
-    # General Guide: Attach Arch Linux packaging repository as a Git submodule without failing on index entries.
-    # Declare local variables for package slug, main repo path, relative submodule path, and GitLab URL.
+    # General Guide: Clone official Arch Linux packaging GitLab repository into builder/maker directory.
+    # Declare local variables for package slug, target workspace, builder path, and GitLab URL.
     local pkgnamevalue="${PACKAG_NAMES:-}"
     local targetfoldir="${targetfoldir:-.}"
     local builderfolds=""
     local gitlaburlsrc=""
 
-    # Validate package slug before attempting submodule registration or synchronization.
-    if [[ -z "$pkgnamevalue" ]]; then
-        echo "::warning::Empty PACKAG_NAMES; skipping submodule registration." >&2
-        return 0
-    fi
-
-    # Compute relative submodule path inside main repository and upstream Arch GitLab packaging URL.
-    builderfolds="builder/maker"
+    # Compute builder/maker destination directory and upstream Arch GitLab remote URL.
+    builderfolds="${targetfoldir}/builder/maker"
     gitlaburlsrc="https://gitlab.archlinux.org/archlinux/packaging/packages/${pkgnamevalue}.git"
 
-    # Handle existing index entries or .gitmodules safely without returning non-zero exit codes.
-    if [[ -d "${targetfoldir}/.git" ]]; then
-        if git -C "$targetfoldir" ls-files --error-unmatch "$builderfolds" >/dev/null 2>&1 || \
-           git -C "$targetfoldir" config -f .gitmodules --get "submodule.${builderfolds}.url" >/dev/null 2>&1; then
-            git -C "$targetfoldir" submodule sync -- "$builderfolds" >/dev/null 2>&1 || true
-            git -C "$targetfoldir" submodule update --init --depth 1 -- "$builderfolds" || true
-        else
-            rm -rf "${targetfoldir:?}/${builderfolds}"
-            git -C "$targetfoldir" submodule add --depth 1 "$gitlaburlsrc" "$builderfolds" || true
-            git -C "$targetfoldir" submodule update --init --depth 1 -- "$builderfolds" || true
-        fi
-    else
-        mkdir -p "${targetfoldir}/${builderfolds}"
-        git clone --depth 1 "$gitlaburlsrc" "${targetfoldir}/${builderfolds}" || true
+    # Create destination directory and perform a shallow clone if not yet initialized.
+    mkdir -p "$(dirname "$builderfolds")"
+    if [[ ! -d "${builderfolds}/.git" ]]; then
+        git clone --depth 1 "$gitlaburlsrc" "$builderfolds" >/dev/null 2>&1 || true
     fi
 }
 
@@ -179,73 +163,6 @@ _verapol_repository_creator_rels() {
             "https://api.github.com/repos/${repofullname}" \
             -d "$payloadjsonb" >/dev/null || true
     fi
-}
-
-_verapol_repository_creator_seed() {
-    # General Guide: Clone packers template if active, otherwise create directory with README and MIT license from datums.
-    local packersurlin="https://github.com/rozard-labs/packers.git"
-    local makerepodirx=""
-    local rootfoldirxx=""
-    local licsrcpathxx=""
-    local licdstpathxx=""
-    local rdmnsrcpathx=""
-    local rdmdstpathxx=""
-
-    rm -rf "$targetfoldir"
-    if git ls-remote --heads "$packersurlin" >/dev/null 2>&1; then
-        git clone --depth 1 "$packersurlin" "$targetfoldir"
-        return 0
-    fi
-
-    # Resolve root_dir paths relative to root_dir/engine/repo/makerepo.sh.
-    makerepodirx="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    rootfoldirxx="$(cd "${makerepodirx}/../.." && pwd)"
-    licsrcpathxx="${rootfoldirxx}/datums/license/mit.md"
-    licdstpathxx="${targetfoldir}/LICENSE"
-    rdmnsrcpathx="${rootfoldirxx}/datums/tempa/README.md"
-    rdmdstpathxx="${targetfoldir}/README.md"
-
-    mkdir -p "$targetfoldir"
-    if [[ -f "$rdmnsrcpathx" ]]; then
-        cp -f "$rdmnsrcpathx" "$rdmdstpathxx"
-    fi
-    if [[ -f "$licsrcpathxx" ]]; then
-        cp -f "$licsrcpathxx" "$licdstpathxx"
-    fi
-}
-
-_verapol_repository_creator_boot() {
-    
-    # General Guide: Create remote GitHub repository on HTTP 404 and seed local directory.
-    local httpstatuscd=""
-    local payloadjsonb=""
-
-    [[ -n "$orgnamevalue" && -n "$pkgnamevalue" && -n "$tokensecretv" ]] || {
-        _verapol_repository_creator_seed
-        return 0
-    }
-
-    httpstatuscd="$(curl -s -o /dev/null -w "%{http_code}" \
-        -H "Authorization: Bearer ${tokensecretv}" \
-        -H "Accept: application/vnd.github+json" \
-        "https://api.github.com/repos/${repofullname}")"
-
-    if [[ "$httpstatuscd" -eq 404 ]]; then
-        payloadjsonb="$(jq -nc --arg name "$pkgnamevalue" '{name: $name, private: false, has_issues: true}')"
-        curl -fsSL -X POST \
-            -H "Authorization: Bearer ${tokensecretv}" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/orgs/${orgnamevalue}/repos" \
-            -d "$payloadjsonb" >/dev/null 2>&1 || \
-        curl -fsSL -X POST \
-            -H "Authorization: Bearer ${tokensecretv}" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/user/repos" \
-            -d "$payloadjsonb" >/dev/null 2>&1 || true
-        repocreatedb="true"
-    fi
-
-    _verapol_repository_creator_seed
 }
 
 verapol_packers_repository_chek() {
@@ -279,46 +196,52 @@ verapol_packers_repository_chek() {
 }
 
 verapol_packers_repository_proc() {
-
-    # General Guide: Clone target repository first, fallback to boot/seed when clone source is not found, and populate metadata.
-    # Declare local variables for organization, package slug, repo slug, path, token, status flags, and clone URL.
+    # General Guide: Provision target repository, clone base template, and populate package metadata.
+    # Declare local variables for organization, package slug, repo slug, path, token, and HTTP status.
     local orgnamevalue="${TARGET_ORGAN:-}"
     local pkgnamevalue="${PACKAG_NAMES:-}"
     local repofullname=""
     local targetfoldir=""
     local tokensecretv="${GITHUB_TOKEN:-}"
-    local repocreatedb="false"
-    local forceflagval="${RELASE_FORCE:-false}"
-    local autojsonpath=""
-    local repoauthurls=""
+    local httpstatuscd=""
+    local payloadjsonb=""
 
     # Assemble canonical owner/repo slug and local workspace path.
     repofullname="${orgnamevalue}/${pkgnamevalue}"
     targetfoldir="./${pkgnamevalue}"
     export repofullname targetfoldir
 
-    # Attempt to clone existing target repository first when local clone is absent.
-    if [[ ! -d "${targetfoldir}/.git" ]]; then
+    if [[ -d "${targetfoldir}/.git" ]]; then
+        rm -fr "$targetfoldir"
+    fi
+    
+    git clone --depth 1 "https://github.com/rozard-labs/packers.git" "$targetfoldir" >/dev/null 2>&1 || true
 
-        repoauthurls="https://github.com/${repofullname}.git"
-        [[ -n "$tokensecretv" ]] && repoauthurls="https://x-access-token:${tokensecretv}@github.com/${repofullname}.git"
-
-        rm -rf "$targetfoldir"
-        git clone --depth 1 "$repoauthurls" "$targetfoldir" >/dev/null 2>&1 || _verapol_repository_creator_boot
+    # Create remote GitHub repository if lookup returns HTTP 404.
+    if [[ -n "$orgnamevalue" && -n "$pkgnamevalue" && -n "$tokensecretv" ]]; then
+        httpstatuscd="$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${tokensecretv}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${repofullname}")"
+        if [[ "$httpstatuscd" -eq 404 ]]; then
+            payloadjsonb="$(jq -nc --arg name "$pkgnamevalue" '{name: $name, private: false, has_issues: true}')"
+            curl -fsSL -X POST \
+                -H "Authorization: Bearer ${tokensecretv}" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/orgs/${orgnamevalue}/repos" \
+                -d "$payloadjsonb" >/dev/null 2>&1 || \
+            curl -fsSL -X POST \
+                -H "Authorization: Bearer ${tokensecretv}" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/user/repos" \
+                -d "$payloadjsonb" >/dev/null 2>&1 || true
+        fi
     fi
 
-    # Clone from packers template whenever repository was newly created or local clone is absent.
-    if [[ "$repocreatedb" == "true" || ! -d "${targetfoldir}/.git" ]]; then
-        _verapol_repository_creator_seed
-    fi
+    # Clone base packers repository into local target directory if not present.
+    
 
-    # Remove directory and re-clone from packers when .git exists, force_release is active, and auto.json exists.
-    autojsonpath="${targetfoldir}/auto.json"
-    if [[ -d "${targetfoldir}/.git" && "$forceflagval" == "true" && ( -f "$autojsonpath" || -f "${targetfoldir}/config/auto.json" ) ]]; then
-        _verapol_repository_creator_seed
-    fi
-
-    # Run data scraping, submodule attachment, and GitHub metadata synchronization.
+    # Run data scraping, upstream packaging clone, and GitHub metadata synchronization.
     _verapol_repository_creator_data
     _verapol_repository_creator_make
     _verapol_repository_creator_desc
