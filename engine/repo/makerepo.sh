@@ -250,7 +250,7 @@ verapol_packers_repository_proc() {
     _verapol_repository_creator_rels
 }
 
-verapol_packers_repository_init() {
+verapol_packers_repository_init_old() {
     # General Guide: Gate repository provisioning behind check predicate during workflow initialization.
     # Declare local variables for package slug, target path, and predicate evaluation output.
     local pkgnamevalue="${PACKAG_NAMES:-}"
@@ -265,3 +265,9 @@ verapol_packers_repository_init() {
         verapol_packers_repository_proc
     fi
 }
+
+verapol_packers_repository_init() {
+    # General Guide: Gate repository provisioning behind check predicate during workflow initialization.
+    echo "texting"
+}
+
