@@ -103,7 +103,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  prepare:
+  prepare-matrix:
     runs-on: ubuntu-latest
     env:
       GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
@@ -151,8 +151,8 @@ jobs:
           source engine/bulk/matrixer.sh
           verapol_matrix_repository_init
 
-  pipejob:
-    needs: prepare
+  matrix-runners:
+    needs: prepare-matrix
     if: ${{ needs.prepare-matrix.outputs.skip_build != 'true' && needs.prepare-matrix.outputs.repo_lists != '[]' }}
     runs-on: ubuntu-latest
     env:
@@ -205,10 +205,10 @@ jobs:
           fi
           echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELASE_FORCE})"
 
-  sleeper:
+  dispatch-cooldown:
     needs:
-      - prepare
-      - pipejob
+      - prepare-matrix
+      - matrix-runners
     if: ${{ always() && needs.prepare-matrix.result == 'success' && needs.prepare-matrix.outputs.skip_build != 'true' && needs.matrix-runners.result == 'success' }}
     runs-on: ubuntu-latest
     env:
@@ -302,9 +302,9 @@ jobs:
 
   dispatch-database:
     needs:
-      - prepare
-      - pipejob
-      - sleeper
+      - prepare-matrix
+      - matrix-runners
+      - dispatch-cooldown
     if: >-
       ${{
         always() &&
