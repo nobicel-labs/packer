@@ -60,7 +60,7 @@ _verapol_repository_readme_lead() {
 
 
 _verapol_repository_readme_desc() {
-    
+
     local package_names="${PACKAG_NAMES:-}"
     local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
     local pkg_html_s="${page_data:-}"
@@ -91,40 +91,22 @@ _verapol_repository_readme_desc() {
     fi
     echo "[INFO] raw_desc_s=${raw_desc_s}"
 
-
-    # Normalize hyphens to spaces and capitalize the first character
-    local spaced_desc_s
-    spaced_desc_s="$(printf '%s' "$raw_desc_s" | tr '-' ' ' | sed -E 's/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
-    local desc_contents
-    desc_contents="$(printf '%s' "$spaced_desc_s" | awk '{
-        if (length($0) > 0) {
-            first = toupper(substr($0, 1, 1))
-            rest = substr($0, 2)
-            print first rest
-        }
-    }')"
-
-    # Replace [PACKAGE_DESCRIPTOR] natively in Bash
-    echo "[STEP] Writing description ('${desc_contents}') into ${readme_stages}..."
-    local readme_raw_s
-    readme_raw_s="$(<"$readme_stages")"
-    local target_mark="[PACKAGE_DESCRIPTOR]"
-
-    if [[ -z "$desc_contents" ]]; then
-        echo "[WARN] Description from --desc is empty; leaving '${target_mark}' unchanged."
-        export desc_contents=""
-        return 0
-    fi
-
-    if [[ "$readme_raw_s" == *"$target_mark"* ]]; then
-        readme_raw_s="${readme_raw_s//"$target_mark"/"$desc_contents"}"
-        printf '%s\n' "$readme_raw_s" > "$readme_stages"
+     # Replace [PACKAGE_DESCRIPTOR] placeholder if present, otherwise prepend or update top heading
+    echo "[STEP] Updating README title in ${readme_stages}..."
+    local updated_tmp_s="${readme_stages}.tmp"
+    if grep -q '\[PACKAGE_DESCRIPTOR\]' "$readme_stages"; then
+        sed "s/\[PACKAGE_DESCRIPTOR\]/${lead_titles}/g" "$readme_stages" > "$updated_tmp_s"
+    elif [[ ! -s "$readme_stages" ]]; then
+        printf '# %s\n' "$lead_titles" > "$updated_tmp_s"
     else
-        echo "[WARN] '${target_mark}' not found in ${readme_stages}; appending description..."
-        printf '%s\n\n%s\n' "$readme_raw_s" "$desc_contents" > "$readme_stages"
+        {
+            printf '# %s\n\n' "$lead_titles"
+            cat "$readme_stages"
+        } > "$updated_tmp_s"
     fi
+    mv "$updated_tmp_s" "$readme_stages"
 
-    export desc_contents
+    export lead_titles
     return 0
 }
 
