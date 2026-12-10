@@ -199,7 +199,7 @@ jobs:
           source engine/repo/readmev.sh
           verapol_repository_readme_init
 
-      - name: 3. Compile package
+      - name: 3. Creating Release
         id: step_compile
         run: |
           set -euo pipefail

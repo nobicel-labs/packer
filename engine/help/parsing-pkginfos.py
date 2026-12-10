@@ -1,3 +1,56 @@
+#!/usr/bin/env python3
+"""Parse Arch Linux package HTML from stdin for #pkginfo fields and metadata.
+
+Available CLI parameters & usage examples:
+  # Retained parameters:
+  #   --desc          : Package meta description or #pkginfo Description row.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --desc
+  #   --link          : First URL/token from #pkginfo Upstream URL row.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --link
+  #   --tags          : Provides row, falling back to Repository row; maps Extra -> auxile
+  #                     and Core -> corest.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --tags
+  #
+  # Additional #pkginfo parameters:
+  #   --arch          : Architecture row (e.g., x86_64).
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --arch
+  #   --repo          : Repository row (e.g., Extra).
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --repo
+  #   --licenses      : License(s) row (e.g., GPL-2.0-or-later).
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --licenses
+  #   --groups        : Groups row; maps Extra -> auxile and Core -> corest.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --groups
+  #   --provides      : Raw Provides row without fallback or alias mapping.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --provides
+  #   --replaces      : Replaces row.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --replaces
+  #   --conflicts     : Conflicts row.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --conflicts
+  #   --pkg-size      : Package Size row (e.g., 18.0 MB).
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --pkg-size
+  #   --inst-size     : Installed Size row (e.g., 53.0 MB).
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --inst-size
+  #   --dl-size       : Download Size row.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --dl-size
+  #   --maintainers   : Maintainers row.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --maintainers
+  #   --packager      : Last Packager row.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --packager
+  #   --build-date    : Build Date row (e.g., 2026-06-04 21:57 UTC).
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --build-date
+  #   --signed-by     : Signed By row.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --signed-by
+  #   --sig-date      : Signature Date row.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --sig-date
+  #   --last-updated  : Last Updated row.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --last-updated
+  #   --field NAME    : Custom/arbitrary #pkginfo row label (case-insensitive).
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --field "packager"
+  #   --dump-json     : All parsed #pkginfo rows and meta_description as JSON.
+  #                     Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --dump-json
+"""
+
+
 from __future__ import annotations
 
 import argparse

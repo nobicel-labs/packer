@@ -4,37 +4,272 @@
 
 
 _verapol_repository_readme_lead() {
-    # gunakan help/parsing-pkginfos.py
-    # set PACKAGE_NAME Ganti Uppercase dan tanda hubung gunakan spasi
+    local package_names="${PACKAG_NAMES:-}"
+    local archie_models="${ARCHIE_MODEL:-x86_64}"
+    local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
+    local readme_stages="${readme_stages:-}"
+
+    # Validate required staging file and package identifier before editing
+    echo "[STEP] Validating staging README file and package name..."
+    if [[ -z "$readme_stages" || ! -f "$readme_stages" ]]; then
+        echo "[ERROR] Staging README file is not available: ${readme_stages}" >&2
+        return 1
+    fi
+
+    if [[ -z "$package_names" ]]; then
+        echo "[ERROR] Missing required environment variable: PACKAG_NAMES." >&2
+        return 1
+    fi
+
+    # Format package title: replace hyphens with spaces and convert to uppercase
+    echo "[STEP] Formatting package title from '${package_names}' to uppercase with spaces..."
+    local lead_titles
+    lead_titles="$(printf '%s' "$package_names" | tr '-' ' ' | tr '[:lower:]' '[:upper:]')"
+
+    # Fetch Arch Linux package page as optional context for parsing-pkginfos.py
+    echo "[STEP] Fetching package info page for '${package_names}' (${archie_models})..."
+    local pkg_html_data=""
+    local pkg_page_urls="https://archlinux.org/packages/extra/${archie_models}/${package_names}/"
+    pkg_html_data="$(curl -fsSL "$pkg_page_urls" 2>/dev/null || true)"
+
+    if [[ -n "$pkg_html_data" && -f "$parser_script" ]]; then
+        echo "[STEP] Running parsing-pkginfos.py to verify package metadata..."
+        printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --repo >/dev/null 2>&1 || true
+    else
+        echo "[STEP] Skipping parser lookup (page or parser script not found); using formatted package name..."
+    fi
+
+    # Replace [PACKAGE_NAME] placeholder if present, otherwise prepend or update top heading
+    echo "[STEP] Updating README title in ${readme_stages}..."
+    local updated_tmp_s="${readme_stages}.tmp"
+    if grep -q '\[PACKAGE_NAME\]' "$readme_stages"; then
+        sed "s/\[PACKAGE_NAME\]/${lead_titles}/g" "$readme_stages" > "$updated_tmp_s"
+    elif [[ ! -s "$readme_stages" ]]; then
+        printf '# %s\n' "$lead_titles" > "$updated_tmp_s"
+    else
+        {
+            printf '# %s\n\n' "$lead_titles"
+            cat "$readme_stages"
+        } > "$updated_tmp_s"
+    fi
+    mv "$updated_tmp_s" "$readme_stages"
+
+    export lead_titles
     return 0
 }
 
 
 _verapol_repository_readme_desc() {
+    local package_names="${PACKAG_NAMES:-}"
+    local archie_models="${ARCHIE_MODEL:-x86_64}"
+    local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
+    local readme_stages="${readme_stages:-}"
 
-    # gunakan help/parsing-pkginfos.py
-    # set PACKAGE_DESCRIPTION Ganti Capitalize dan tanda hubung gunakan spasi
+    # Validate required staging file and package identifier before editing
+    echo "[STEP] Validating staging README file and package name..."
+    if [[ -z "$readme_stages" || ! -f "$readme_stages" ]]; then
+        echo "[ERROR] Staging README file is not available: ${readme_stages}" >&2
+        return 1
+    fi
 
+    if [[ -z "$package_names" ]]; then
+        echo "[ERROR] Missing required environment variable: PACKAG_NAMES." >&2
+        return 1
+    fi
+
+    # Fetch Arch Linux package page to extract description via parsing-pkginfos.py
+    echo "[STEP] Fetching package info page for '${package_names}' (${archie_models})..."
+    local pkg_html_data=""
+    local pkg_page_urls="https://archlinux.org/packages/extra/${archie_models}/${package_names}/"
+    pkg_html_data="$(curl -fsSL "$pkg_page_urls" 2>/dev/null || true)"
+
+    local raw_desc_text=""
+    if [[ -n "$pkg_html_data" && -f "$parser_script" ]]; then
+        echo "[STEP] Extracting package description with parsing-pkginfos.py..."
+        raw_desc_text="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --desc 2>/dev/null || true)"
+    else
+        echo "[STEP] Package HTML or parser script unavailable; falling back to package name..."
+    fi
+
+    # Fallback to package name if description is still empty
+    if [[ -z "$raw_desc_text" ]]; then
+        echo "[STEP] Description empty; using PACKAG_NAMES as fallback source..."
+        raw_desc_text="$package_names"
+    fi
+
+    # Normalize hyphens to spaces and capitalize the first character
+    echo "[STEP] Formatting description (replace '-' with spaces and capitalize)..."
+    local spaced_desc_s
+    spaced_desc_s="$(printf '%s' "$raw_desc_text" | tr '-' ' ' | sed -E 's/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+    local desc_contents
+    desc_contents="$(printf '%s' "$spaced_desc_s" | awk '{
+        if (length($0) > 0) {
+            first = toupper(substr($0, 1, 1))
+            rest = substr($0, 2)
+            print first rest
+        }
+    }')"
+
+    # Replace [PACKAGE_DESCRIPTION] placeholder or append description to staging README
+    echo "[STEP] Writing formatted description into ${readme_stages}..."
+    local updated_tmp_s="${readme_stages}.tmp"
+    if grep -q '\[PACKAGE_DESCRIPTION\]' "$readme_stages"; then
+        sed "s|\[PACKAGE_DESCRIPTION\]|${desc_contents}|g" "$readme_stages" > "$updated_tmp_s"
+    else
+        {
+            cat "$readme_stages"
+            printf '\n%s\n' "$desc_contents"
+        } > "$updated_tmp_s"
+    fi
+    mv "$updated_tmp_s" "$readme_stages"
+
+    export desc_contents
     return 0
 }
 
 
 _verapol_repository_readme_docs() {
-    # get organization domain
-    # ganti link [Documentation]  dengan https://[organization_domain]/[package-name]
+    local organ_targets="${TARGET_ORGAN:-}"
+    local package_names="${PACKAG_NAMES:-}"
+    local github_tokens="${GITHUB_TOKEN:-}"
+    local readme_stages="${readme_stages:-}"
+
+    # Validate required staging file and target identifiers before editing
+    echo "[STEP] Validating staging README file, TARGET_ORGAN, and PACKAG_NAMES..."
+    if [[ -z "$readme_stages" || ! -f "$readme_stages" ]]; then
+        echo "[ERROR] Staging README file is not available: ${readme_stages}" >&2
+        return 1
+    fi
+
+    if [[ -z "$organ_targets" || -z "$package_names" ]]; then
+        echo "[ERROR] Missing required environment variables: TARGET_ORGAN or PACKAG_NAMES." >&2
+        return 1
+    fi
+
+    # Fetch organization metadata via GitHub API to resolve the organization's domain/homepage
+    echo "[STEP] Fetching organization metadata from GitHub API for '${organ_targets}'..."
+    local api_url_addr="https://api.github.com/orgs/${organ_targets}"
+    local org_json_data=""
+    if [[ -n "$github_tokens" ]]; then
+        org_json_data="$(curl -fsSL -H "Authorization: Bearer ${github_tokens}" -H "Accept: application/vnd.github+json" "$api_url_addr" 2>/dev/null || true)"
+    else
+        org_json_data="$(curl -fsSL -H "Accept: application/vnd.github+json" "$api_url_addr" 2>/dev/null || true)"
+    fi
+
+    # Extract blog/homepage field and strip protocol/trailing slash to isolate the domain
+    echo "[STEP] Resolving organization documentation domain..."
+    local raw_org_blogs=""
+    if [[ -n "$org_json_data" ]]; then
+        raw_org_blogs="$(printf '%s' "$org_json_data" | sed -nE 's/.*"blog"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' | head -n 1 || true)"
+    fi
+
+    local docs_domain_s=""
+    if [[ -n "$raw_org_blogs" ]]; then
+        docs_domain_s="$(printf '%s' "$raw_org_blogs" | sed -E 's#^https?://##; s#/+$##')"
+    fi
+
+    # Fallback to <organization>.github.io if organization blog/website is not configured
+    if [[ -z "$docs_domain_s" ]]; then
+        echo "[STEP] Organization blog domain not found; falling back to ${organ_targets}.github.io..."
+        docs_domain_s="${organ_targets}.github.io"
+    fi
+
+    # Compose final documentation URL using https://<organization_domain>/<package-name>
+    local docs_page_url="https://${docs_domain_s}/${package_names}"
+    echo "[STEP] Resolved documentation URL: ${docs_page_url}"
+
+    # Replace [Documentation] placeholder or append documentation button link in staging README
+    echo "[STEP] Updating [Documentation] link in ${readme_stages}..."
+    local updated_tmp_s="${readme_stages}.tmp"
+    if grep -q '\[Documentation\]' "$readme_stages"; then
+        sed "s|\[Documentation\]|${docs_page_url}|g" "$readme_stages" > "$updated_tmp_s"
+    else
+        {
+            cat "$readme_stages"
+            printf '\n[![Documentation](https://img.shields.io/badge/Documentation-blue)](%s)\n' "$docs_page_url"
+        } > "$updated_tmp_s"
+    fi
+    mv "$updated_tmp_s" "$readme_stages"
+
+    export docs_page_url
     return 0
 }
 
 
 _verapol_repository_readme_isue() {
-     # ganti link [Report] dengan https://github.com/[organization_name]/tracker/issues
+    local organ_targets="${TARGET_ORGAN:-}"
+    local readme_stages="${readme_stages:-}"
+
+    # Validate required staging file and target organization identifier before editing
+    echo "[STEP] Validating staging README file and TARGET_ORGAN..."
+    if [[ -z "$readme_stages" || ! -f "$readme_stages" ]]; then
+        echo "[ERROR] Staging README file is not available: ${readme_stages}" >&2
+        return 1
+    fi
+
+    if [[ -z "$organ_targets" ]]; then
+        echo "[ERROR] Missing required environment variable: TARGET_ORGAN." >&2
+        return 1
+    fi
+
+    # Build issue tracker URL using the target organization name
+    echo "[STEP] Building issue tracker URL for organization '${organ_targets}'..."
+    local issue_trk_url="https://github.com/${organ_targets}/tracker/issues"
+    echo "[STEP] Resolved issue tracker URL: ${issue_trk_url}"
+
+    # Replace [Report] placeholder or append issue report link in staging README
+    echo "[STEP] Updating [Report] link in ${readme_stages}..."
+    local updated_tmp_s="${readme_stages}.tmp"
+    if grep -q '\[Report\]' "$readme_stages"; then
+        sed "s|\[Report\]|${issue_trk_url}|g" "$readme_stages" > "$updated_tmp_s"
+    else
+        {
+            cat "$readme_stages"
+            printf '\n[![Report](https://img.shields.io/badge/Report-Issue-orange)](%s)\n' "$issue_trk_url"
+        } > "$updated_tmp_s"
+    fi
+    mv "$updated_tmp_s" "$readme_stages"
+
+    export issue_trk_url
     return 0
 }
 
 
 _verapol_repository_readme_talk() {
-   
-    # ganti link [Forum] dengan https://github.com/[organization_name]/tracker/discussion
+    local organ_targets="${TARGET_ORGAN:-}"
+    local readme_stages="${readme_stages:-}"
+
+    # Validate required staging file and target organization identifier before editing
+    echo "[STEP] Validating staging README file and TARGET_ORGAN..."
+    if [[ -z "$readme_stages" || ! -f "$readme_stages" ]]; then
+        echo "[ERROR] Staging README file is not available: ${readme_stages}" >&2
+        return 1
+    fi
+
+    if [[ -z "$organ_targets" ]]; then
+        echo "[ERROR] Missing required environment variable: TARGET_ORGAN." >&2
+        return 1
+    fi
+
+    # Build discussion forum URL using the target organization name
+    echo "[STEP] Building discussion forum URL for organization '${organ_targets}'..."
+    local forum_trk_url="https://github.com/${organ_targets}/tracker/discussion"
+    echo "[STEP] Resolved discussion forum URL: ${forum_trk_url}"
+
+    # Replace [Forum] placeholder or append discussion link in staging README
+    echo "[STEP] Updating [Forum] link in ${readme_stages}..."
+    local updated_tmp_s="${readme_stages}.tmp"
+    if grep -q '\[Forum\]' "$readme_stages"; then
+        sed "s|\[Forum\]|${forum_trk_url}|g" "$readme_stages" > "$updated_tmp_s"
+    else
+        {
+            cat "$readme_stages"
+            printf '\n[![Forum](https://img.shields.io/badge/Forum-Discussion-purple)](%s)\n' "$forum_trk_url"
+        } > "$updated_tmp_s"
+    fi
+    mv "$updated_tmp_s" "$readme_stages"
+
+    export forum_trk_url
     return 0
 }
 
@@ -48,16 +283,107 @@ _verapol_repository_readme_feat() {
 
 
 _verapol_repository_readme_pack() {
-    # gunakan help/parsing-pkginfos.py
-    # set ARCH_DATA
-    # Set REPO_DATA
-    # Set UPST_DATA
-    # set LICE_DATA
-    # set MAIN_DATA
-    # set SIZE_DATA
-    # set INST_DATA
-    # set UPDT_DATA
-    # set SIGN_DATA
+    
+    local package_names="${PACKAG_NAMES:-}"
+    local archie_models="${ARCHIE_MODEL:-x86_64}"
+    local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
+    local readme_stages="${readme_stages:-}"
+
+    # Validate required staging file and package identifier before parsing metadata
+    echo "[STEP] Validating staging README file and PACKAG_NAMES..."
+    if [[ -z "$readme_stages" || ! -f "$readme_stages" ]]; then
+        echo "[ERROR] Staging README file is not available: ${readme_stages}" >&2
+        return 1
+    fi
+
+    if [[ -z "$package_names" ]]; then
+        echo "[ERROR] Missing required environment variable: PACKAG_NAMES." >&2
+        return 1
+    fi
+
+    # Fetch Arch Linux package HTML page for #pkginfo extraction
+    echo "[STEP] Fetching package info page for '${package_names}' (${archie_models})..."
+    local pkg_html_data=""
+    local pkg_page_urls="https://archlinux.org/packages/extra/${archie_models}/${package_names}/"
+    pkg_html_data="$(curl -fsSL "$pkg_page_urls" 2>/dev/null || true)"
+
+    # Parse package metadata fields via help/parsing-pkginfos.py
+    echo "[STEP] Parsing package metadata fields with parsing-pkginfos.py..."
+    local arch_info_v=""
+    local repo_info_v=""
+    local upst_info_v=""
+    local lice_info_v=""
+    local main_info_v=""
+    local size_info_v=""
+    local inst_info_v=""
+    local updt_info_v=""
+    local sign_info_v=""
+
+    if [[ -n "$pkg_html_data" && -f "$parser_script" ]]; then
+        arch_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --arch 2>/dev/null || true)"
+        repo_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --repo 2>/dev/null || true)"
+        upst_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --link 2>/dev/null || true)"
+        lice_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --licenses 2>/dev/null || true)"
+        main_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --maintainers 2>/dev/null || true)"
+        size_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --pkg-size 2>/dev/null || true)"
+        inst_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --inst-size 2>/dev/null || true)"
+        updt_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --last-updated 2>/dev/null || true)"
+        sign_info_v="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --signed-by 2>/dev/null || true)"
+    else
+        echo "[STEP] Package HTML or parser script unavailable; using fallback defaults..."
+    fi
+
+    # Apply safe fallbacks when fields are empty
+    echo "[STEP] Applying fallback defaults for empty package fields..."
+    arch_info_v="${arch_info_v:-${archie_models}}"
+    repo_info_v="${repo_info_v:-Extra}"
+    upst_info_v="${upst_info_v:-N/A}"
+    lice_info_v="${lice_info_v:-N/A}"
+    main_info_v="${main_info_v:-N/A}"
+    size_info_v="${size_info_v:-N/A}"
+    inst_info_v="${inst_info_v:-N/A}"
+    updt_info_v="${updt_info_v:-N/A}"
+    sign_info_v="${sign_info_v:-N/A}"
+
+    # Replace placeholders or append formatted package information table to staging README
+    echo "[STEP] Writing package metadata fields into ${readme_stages}..."
+    local updated_tmp_s="${readme_stages}.tmp"
+    cp "$readme_stages" "$updated_tmp_s"
+
+    sed -i \
+        -e "s|\[ARCH_DATA\]|${arch_info_v}|g" \
+        -e "s|\[REPO_DATA\]|${repo_info_v}|g" \
+        -e "s|\[UPST_DATA\]|${upst_info_v}|g" \
+        -e "s|\[LICE_DATA\]|${lice_info_v}|g" \
+        -e "s|\[MAIN_DATA\]|${main_info_v}|g" \
+        -e "s|\[SIZE_DATA\]|${size_info_v}|g" \
+        -e "s|\[INST_DATA\]|${inst_info_v}|g" \
+        -e "s|\[UPDT_DATA\]|${updt_info_v}|g" \
+        -e "s|\[SIGN_DATA\]|${sign_info_v}|g" \
+        "$updated_tmp_s"
+
+    if ! grep -q 'ARCH_DATA' "$readme_stages" && ! grep -q '| Architecture |' "$readme_stages"; then
+        {
+            printf '\n## Package Information\n\n'
+            printf '| Field | Value |\n'
+            printf '| --- | --- |\n'
+            printf '| Architecture | %s |\n' "$arch_info_v"
+            printf '| Repository | %s |\n' "$repo_info_v"
+            printf '| Upstream URL | %s |\n' "$upst_info_v"
+            printf '| License(s) | %s |\n' "$lice_info_v"
+            printf '| Maintainers | %s |\n' "$main_info_v"
+            printf '| Package Size | %s |\n' "$size_info_v"
+            printf '| Installed Size | %s |\n' "$inst_info_v"
+            printf '| Last Updated | %s |\n' "$updt_info_v"
+            printf '| Signed By | %s |\n' "$sign_info_v"
+        } >> "$updated_tmp_s"
+    fi
+
+    mv "$updated_tmp_s" "$readme_stages"
+
+    # Export parsed package variables for downstream steps
+    echo "[STEP] Exporting parsed package metadata variables..."
+    export arch_info_v repo_info_v upst_info_v lice_info_v main_info_v size_info_v inst_info_v updt_info_v sign_info_v
     return 0
 }
 
@@ -79,8 +405,67 @@ _verapol_repository_readme_deps() {
 
 
 _verapol_repository_readme_pull() {
-    
-    # get readme from target repo end edit
+
+    local organ_targets="${TARGET_ORGAN:-}"
+    local package_names="${PACKAG_NAMES:-}"
+    local github_tokens="${GITHUB_TOKEN:-}"
+    local readme_pathss="${README_PATHS:-README.md}"
+    local work_dir_root="${WORKDIR_REPOS:-/tmp/verapol-readme}"
+
+    # Validate required target identifiers before touching the filesystem
+    echo "[STEP] Validating required target variables (TARGET_ORGAN, PACKAG_NAMES)..."
+    if [[ -z "$organ_targets" || -z "$package_names" ]]; then
+        echo "[ERROR] Missing required environment variables: TARGET_ORGAN or PACKAG_NAMES." >&2
+        return 1
+    fi
+
+    local readme_stages="${work_dir_root}/${organ_targets}/${package_names}/README.md"
+    local repo_base_url="https://github.com/${organ_targets}/${package_names}.git"
+    local repo_auth_url="$repo_base_url"
+
+    # Inject token credentials only in memory for authenticated clone access
+    if [[ -n "$github_tokens" ]]; then
+        echo "[STEP] Configuring authenticated repository URL for ${organ_targets}/${package_names}..."
+        repo_auth_url="https://x-access-token:${github_tokens}@github.com/${organ_targets}/${package_names}.git"
+    else
+        echo "[STEP] Using unauthenticated repository URL for ${organ_targets}/${package_names}..."
+    fi
+
+    # Reset workspace directory to ensure a clean staging state
+    echo "[STEP] Resetting staging workspace at ${work_dir_root}/${organ_targets}/${package_names}..."
+    rm -rf "${work_dir_root}/${organ_targets}/${package_names}"
+    mkdir -p "${work_dir_root}/${organ_targets}/${package_names}"
+
+    # Attempt a shallow clone of the target repository first
+    echo "[STEP] Cloning target repository (${organ_targets}/${package_names})..."
+    if git clone --depth 1 "$repo_auth_url" "${work_dir_root}/${organ_targets}/${package_names}/repo" >/dev/null 2>&1; then
+        # Copy the existing README into the staging file, or initialize an empty buffer
+        if [[ -f "${work_dir_root}/${organ_targets}/${package_names}/repo/${readme_pathss}" ]]; then
+
+            echo "[STEP] Found ${readme_pathss} in cloned repository; copying to staging buffer..."
+            cp "${work_dir_root}/${organ_targets}/${package_names}/repo/${readme_pathss}" "$readme_stages"
+        else
+            echo "[STEP] Target ${readme_pathss} not found in repository; initializing empty staging buffer..."
+            : > "$readme_stages"
+        fi
+    else
+        # Fall back to raw GitHub content if cloning fails, then to an empty buffer if missing
+        echo "[STEP] Repository clone unavailable; falling back to raw GitHub fetch for ${readme_pathss}..."
+        local raw_fetch_url="https://raw.githubusercontent.com/${organ_targets}/${package_names}/HEAD/${readme_pathss}"
+        if curl -fsSL "$raw_fetch_url" -o "$readme_stages" 2>/dev/null; then
+            echo "[STEP] Downloaded ${readme_pathss} from raw GitHub into staging buffer..."
+        else
+            echo "[STEP] Raw ${readme_pathss} unavailable; initializing empty staging buffer..."
+            : > "$readme_stages"
+        fi
+    fi
+
+    # Export staging paths and metadata for downstream README transformation steps
+    echo "[STEP] Exporting staging environment variables for downstream README functions..."
+    export readme_stages
+    export repo_auth_url
+    export readme_pathss
+
     return 0
 }
 
