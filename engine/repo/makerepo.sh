@@ -8,14 +8,13 @@ _verapol_repository_creator_desc() {
     echo "[STEP 1] Loading environment variables and target repository info..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
-    local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_vals}"
     local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
     local github_tkn_id="${GITHUB_TOKEN:-}"
     local raw_page_html="${page_data:-}"
     local pkg_desc_text=""
 
     # Step 2: Validate page_data and target repository inputs
-    echo "[STEP 2] Testing page_data and target repository parameters..."
+    echo "[STEP 2] Validating page_data and target repository parameters..."
     if [[ -z "$raw_page_html" ]]; then
         echo "[WARN] page_data is empty. Skipping repository description update."
         return 0
@@ -26,34 +25,13 @@ _verapol_repository_creator_desc() {
         return 1
     fi
 
-    # Step 3: Extract Description from <table id="pkginfo"> using awk
-    echo "[STEP 3] Extracting Description from #pkginfo in page_data..."
-    pkg_desc_text="$(printf '%s\n' "$raw_page_html" | awk '
-        BEGIN { in_table = 0; in_row = 0; row_buf = ""; val = "" }
-        /<table[^>]*id=["\x27]pkginfo["\x27]/ { in_table = 1; next }
-        in_table && /<\/table>/ { in_table = 0; exit }
-        in_table && /<tr[^>]*>/ { in_row = 1; row_buf = ""; next }
-        in_row && /<\/tr>/ {
-            if (row_buf ~ /<th[^>]*>[[:space:]]*Description:?[[:space:]]*<\/th>/) {
-                if (match(row_buf, /<td[^>]*>.*<\/td>/)) {
-                    val = substr(row_buf, RSTART, RLENGTH)
-                    gsub(/<[^>]+>/, " ", val)
-                    gsub(/&amp;/, "\\&", val)
-                    gsub(/&lt;/, "<", val)
-                    gsub(/&gt;/, ">", val)
-                    gsub(/&quot;/, "\"", val)
-                    gsub(/&#39;/, "\047", val)
-                    gsub(/[[:space:]]+/, " ", val)
-                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
-                    print val
-                    exit
-                }
-            }
-            in_row = 0
-            next
-        }
-        in_row { row_buf = row_buf " " $0 }
-    ' || true)"
+    # Step 3: Extract Description from meta tag in page_data
+    echo "[STEP 3] Extracting Description from page_data..."
+    pkg_desc_text="$(printf '%s\n' "$raw_page_html" \
+        | grep -oE '<meta[^>]*name=["'\'']description["'\''][^>]*>' \
+        | head -n 1 \
+        | sed -E 's/.*content=["'\'']([^"'\'']*)["'\''].*/\1/' \
+        | sed -E 's/&amp;/\&/g; s/&lt;/</g; s/&gt;/>/g; s/&quot;/"/g; s/&#39;/'"'"'/g; s/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//' || true)"
 
     # Step 4: Verify extracted description before updating remote repository
     echo "[STEP 4] Validating extracted description..."
@@ -91,6 +69,7 @@ _verapol_repository_creator_rels() {
         echo "[INFO] ${pkg_name_vals} skipped."
     fi
 }
+
 
 _verapol_repository_creator_tags() {
     # Step 1: Load environment variables with uniform 13-character names
@@ -169,6 +148,7 @@ _verapol_repository_creator_tags() {
 
 
 _verapol_repository_creator_link() {
+
     # Step 1: Load environment variables with uniform 13-character names
     echo "[STEP 1] Loading variables for repository homepage link..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
@@ -185,15 +165,15 @@ _verapol_repository_creator_link() {
         return 0
     fi
 
-    # Step 3: Extract Repository value from <table id="pkginfo"> into data_link
-    echo "[STEP 3] Extracting Repository from #pkginfo into data_link..."
+    # Step 3: Extract Upstream URL value from <table id="pkginfo"> into data_link
+    echo "[STEP 3] Extracting Upstream URL from #pkginfo into data_link..."
     data_link_val="$(printf '%s\n' "$raw_page_html" | awk '
         BEGIN { in_table = 0; in_row = 0; row_buf = ""; val = "" }
         /<table[^>]*id=["\x27]pkginfo["\x27]/ { in_table = 1; next }
         in_table && /<\/table>/ { in_table = 0; exit }
         in_table && /<tr[^>]*>/ { in_row = 1; row_buf = ""; next }
         in_row && /<\/tr>/ {
-            if (row_buf ~ /<th[^>]*>[[:space:]]*Repository:?[[:space:]]*<\/th>/) {
+            if (row_buf ~ /<th[^>]*>[[:space:]]*Upstream URL:?[[:space:]]*<\/th>/) {
                 if (match(row_buf, /<td[^>]*>.*<\/td>/)) {
                     val = substr(row_buf, RSTART, RLENGTH)
                     gsub(/<[^>]+>/, " ", val)
