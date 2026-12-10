@@ -343,7 +343,63 @@ _verapol_repository_creator_page() {
 
 
 _verapol_repository_creator_team() {
-    echo "add teams"
+    # Step 1: Load environment variables with uniform 13-character names
+    echo "[STEP 1] Loading variables to add 'devpack' team to repository..."
+    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local target_organs="${TARGET_ORGAN:-}"
+    local full_repo_str="${repo_name:-${GITHUB_REPOSITORY:-}}"
+    local github_tkn_id="${GITHUB_TOKEN:-}"
+    local team_slug_val="${TEAM_SLUG_NAME:-devpack}"
+    local team_perm_lvl="${TEAM_PERM_LEVEL:-push}"
+    local chk_team_slug=""
+
+    # Step 2: Resolve organization and target repository cleanly
+    echo "[STEP 2] Validating and resolving organization and target repository..."
+    if [[ -z "$full_repo_str" && -n "$target_organs" && -n "$pkg_name_vals" ]]; then
+        full_repo_str="${target_organs}/${pkg_name_vals}"
+    fi
+
+    if [[ -z "$target_organs" && "$full_repo_str" == */* ]]; then
+        target_organs="${full_repo_str%%/*}"
+    fi
+
+    if [[ -z "$target_organs" || -z "$full_repo_str" || "$full_repo_str" != */* ]]; then
+        echo "[WARN] Missing organization or target repository. Skipping team assignment."
+        return 0
+    fi
+
+    if ! command -v gh >/dev/null 2>&1; then
+        echo "[WARN] gh CLI not available. Skipping team assignment."
+        return 0
+    fi
+
+    # Step 3: Verify team exists in organization before assigning to repository
+    echo "[STEP 3] Checking if team '${team_slug_val}' exists in ${target_organs}..."
+    chk_team_slug=""
+    if [[ -n "$github_tkn_id" ]]; then
+        chk_team_slug="$(GH_TOKEN="$github_tkn_id" gh api "orgs/${target_organs}/teams/${team_slug_val}" --jq '.slug // empty' 2>/dev/null || true)"
+    else
+        chk_team_slug="$(gh api "orgs/${target_organs}/teams/${team_slug_val}" --jq '.slug // empty' 2>/dev/null || true)"
+    fi
+
+    if [[ -z "$chk_team_slug" ]]; then
+        echo "[WARN] Team '${team_slug_val}' not found in ${target_organs}. Skipping team assignment."
+        return 0
+    fi
+    echo "[INFO] Team '${chk_team_slug}' found in ${target_organs}."
+
+    # Step 4: Add or ensure team access on target repository via PUT
+    echo "[STEP 4] Adding team '${chk_team_slug}' (${team_perm_lvl}) to ${full_repo_str}..."
+    if [[ -n "$github_tkn_id" ]]; then
+        GH_TOKEN="$github_tkn_id" gh api -X PUT "orgs/${target_organs}/teams/${chk_team_slug}/repos/${full_repo_str}" \
+            -f "permission=${team_perm_lvl}" >/dev/null || return 1
+    else
+        gh api -X PUT "orgs/${target_organs}/teams/${chk_team_slug}/repos/${full_repo_str}" \
+            -f "permission=${team_perm_lvl}" >/dev/null || return 1
+    fi
+
+    echo "[INFO] Team '${chk_team_slug}' assigned to ${full_repo_str} (permission=${team_perm_lvl})."
+    return 0
 }
 
 _verapol_repository_creator_data() {
@@ -462,6 +518,7 @@ verapol_repository_creator_proc() {
     _verapol_repository_creator_link
     _verapol_repository_creator_subs
     _verapol_repository_creator_page
+    _verapol_repository_creator_team
 }
 
 
