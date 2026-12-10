@@ -98,11 +98,11 @@ jobs:
   prepare-matrix:
     runs-on: ubuntu-latest
     env:
-      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
       TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-      CUSTOM_EMAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
-      CUSTOM_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
       RELASE_FORCE: ${{ inputs.force_release || 'false' }}
@@ -113,7 +113,7 @@ jobs:
       RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
-      TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+      TELE_BOTPOOL: ${{ secrets.TEAM_TOPIC }}
     outputs:
       skip_build: ${{ steps.prebuild_pool.outputs.skip_build }}
       pack_count: ${{ steps.prebuild_pool.outputs.pack_count }}
@@ -145,11 +145,11 @@ jobs:
     if: ${{ needs.prepare-matrix.outputs.skip_build != 'true' && needs.prepare-matrix.outputs.matrix_items != '[]' }}
     runs-on: ubuntu-latest
     env:
-      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
       TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-      CUSTOM_EMAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
-      CUSTOM_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
       RELASE_FORCE: ${{ inputs.force_release || 'false' }}
@@ -161,7 +161,7 @@ jobs:
       PACKAG_NAMES: ${{ matrix.package }}
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
-      TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+      TELE_BOTPOOL: ${{ secrets.TEAM_TOPIC }}
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJson(needs.prepare-matrix.outputs.matrix_limit) }}
@@ -196,11 +196,11 @@ jobs:
     if: ${{ always() && needs.prepare-matrix.result == 'success' && needs.prepare-matrix.outputs.skip_build != 'true' && needs.matrix-runners.result == 'success' }}
     runs-on: ubuntu-latest
     env:
-      GITHUB_TOKEN: ${{ secrets.CORE_TOKEN || secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.CORE_TOKEN   || secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
       TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
-      CUSTOM_EMAIL: ${{ inputs.custom_email || 'null@yuros.org' }}
-      CUSTOM_USERS: ${{ inputs.custom_users || 'almuhdilkarim' }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
       COOLER_TIMER: ${{ inputs.cooler_timer  || '2' }}
@@ -213,7 +213,7 @@ jobs:
       PACKS_COUNTS: ${{ needs.prepare-matrix.outputs.pack_count }}
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
-      TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+      TELE_BOTPOOL: ${{ secrets.TEAM_TOPIC }}
     steps:
       - name: Dispatch taskrun-repocooler.yml
         run: |
