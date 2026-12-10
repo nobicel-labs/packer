@@ -513,6 +513,8 @@ verapol_repository_creator_proc() {
     _verapol_repository_creator_link
     _verapol_repository_creator_subs
     _verapol_repository_creator_page
+    _verapol_repository_creator_team
+    
 }
 
 
