@@ -130,21 +130,21 @@ verapol_source_repository_checks() {
     fi
 
     mkdir -p /tmp/verapol-out
-    verapol_source_repository_refine "/tmp/verapol-out/refine.txt"
-    verapol_source_repository_corest "/tmp/verapol-out/corest.txt" "/tmp/verapol-out/refine.txt"
-    verapol_source_repository_auxile "/tmp/verapol-out/auxile.txt" "/tmp/verapol-out/refine.txt"
+    verapol_source_repository_filter "/tmp/verapol-out/filters.txt"
+    verapol_source_repository_corest "/tmp/verapol-out/corest.txt" "/tmp/verapol-out/filters.txt"
+    verapol_source_repository_auxile "/tmp/verapol-out/auxile.txt" "/tmp/verapol-out/filters.txt"
     verapol_source_repository_pooler "/tmp/verapol-out/pooler.txt" "/tmp/verapol-out/corest.txt" "/tmp/verapol-out/auxile.txt"
     verapol_source_repository_commit \
         "/tmp/verapol-out/corest.txt" \
         "/tmp/verapol-out/auxile.txt" \
-        "/tmp/verapol-out/refine.txt" \
+        "/tmp/verapol-out/filters.txt" \
         "/tmp/verapol-out/pooler.txt"
 }
 
 
-verapol_source_repository_refine() {
+verapol_source_repository_filter() {
 
-    local out_filea="${1:-/tmp/verapol-out/refine.txt}"
+    local out_filea="${1:-/tmp/verapol-out/filters.txt}"
     local raw_based="${DISTRO_PACK:-}"
     local raw_block="${FILTER_PACK:-}"
     local tmp_based="$(mktemp)"
@@ -166,30 +166,30 @@ verapol_source_repository_refine() {
     LC_ALL=C sort -u "$tmp_based" "$tmp_block" > "$out_filea"
 
     rm -f "$tmp_based" "$tmp_block"
-    echo "Generated refine.txt ($(wc -l < "$out_filea") entries) -> ${out_filea}"
+    echo "Generated filters.txt ($(wc -l < "$out_filea") entries) -> ${out_filea}"
 }
 
 
 verapol_source_repository_corest() {
 
     local out_filea="${1:-/tmp/verapol-out/corest.txt}"
-    local ref_filea="${2:-/tmp/verapol-out/refine.txt}"
+    local flt_filea="${2:-/tmp/verapol-out/filters.txt}"
 
-    if [[ ! -f "$ref_filea" ]]; then
-        verapol_source_repository_refine "$ref_filea"
+    if [[ ! -f "$flt_filea" ]]; then
+        verapol_source_repository_filter "$flt_filea"
     fi
 
     local tmp_packa="$(mktemp)"
-    local tmp_refna="$(mktemp)"
+    local tmp_fltna="$(mktemp)"
 
     pacman -Sy --noconfirm >/dev/null
     pacman -Slq "core" | LC_ALL=C sort -u > "$tmp_packa"
-    LC_ALL=C sort -u "$ref_filea" > "$tmp_refna"
+    LC_ALL=C sort -u "$flt_filea" > "$tmp_fltna"
 
     mkdir -p "$(dirname "$out_filea")"
-    LC_ALL=C comm -23 "$tmp_packa" "$tmp_refna" > "$out_filea"
+    LC_ALL=C comm -23 "$tmp_packa" "$tmp_fltna" > "$out_filea"
 
-    rm -f "$tmp_packa" "$tmp_refna"
+    rm -f "$tmp_packa" "$tmp_fltna"
     echo "Generated corest.txt ($(wc -l < "$out_filea") packages) -> ${out_filea}"
 }
 
@@ -197,23 +197,23 @@ verapol_source_repository_corest() {
 verapol_source_repository_auxile() {
 
     local out_filea="${1:-/tmp/verapol-out/auxile.txt}"
-    local ref_filea="${2:-/tmp/verapol-out/refine.txt}"
+    local flt_filea="${2:-/tmp/verapol-out/filters.txt}"
 
-    if [[ ! -f "$ref_filea" ]]; then
-        verapol_source_repository_refine "$ref_filea"
+    if [[ ! -f "$flt_filea" ]]; then
+        verapol_source_repository_filter "$flt_filea"
     fi
 
     local tmp_packa="$(mktemp)"
-    local tmp_refna="$(mktemp)"
+    local tmp_fltna="$(mktemp)"
 
     pacman -Sy --noconfirm >/dev/null
     pacman -Slq "extra" | LC_ALL=C sort -u > "$tmp_packa"
-    LC_ALL=C sort -u "$ref_filea" > "$tmp_refna"
+    LC_ALL=C sort -u "$flt_filea" > "$tmp_fltna"
 
     mkdir -p "$(dirname "$out_filea")"
-    LC_ALL=C comm -23 "$tmp_packa" "$tmp_refna" > "$out_filea"
+    LC_ALL=C comm -23 "$tmp_packa" "$tmp_fltna" > "$out_filea"
 
-    rm -f "$tmp_packa" "$tmp_refna"
+    rm -f "$tmp_packa" "$tmp_fltna"
     echo "Generated auxile.txt ($(wc -l < "$out_filea") packages) -> ${out_filea}"
 }
 
@@ -256,7 +256,7 @@ verapol_source_repository_commit() {
 
     local cor_filea="${1:-/tmp/verapol-out/corest.txt}"
     local aux_filea="${2:-/tmp/verapol-out/auxile.txt}"
-    local ref_filea="${3:-/tmp/verapol-out/refine.txt}"
+    local flt_filea="${3:-/tmp/verapol-out/filters.txt}"
     local pol_filea="${4:-/tmp/verapol-out/pooler.txt}"
     local repo_desta="${DISTRO_DIRS:-}"
     local path_desta="${TARGET_REPOS:-${CUSTOM_REPO:-source}}"
@@ -295,16 +295,16 @@ verapol_source_repository_commit() {
         mail_autha="null@yuros.org"
     fi
 
-    if [[ ! -f "$ref_filea" ]]; then
-        verapol_source_repository_refine "$ref_filea"
+    if [[ ! -f "$flt_filea" ]]; then
+        verapol_source_repository_filter "$flt_filea"
     fi
 
     if [[ ! -f "$cor_filea" ]]; then
-        verapol_source_repository_corest "$cor_filea" "$ref_filea"
+        verapol_source_repository_corest "$cor_filea" "$flt_filea"
     fi
 
     if [[ ! -f "$aux_filea" ]]; then
-        verapol_source_repository_auxile "$aux_filea" "$ref_filea"
+        verapol_source_repository_auxile "$aux_filea" "$flt_filea"
     fi
 
     if [[ ! -f "$pol_filea" ]]; then
@@ -317,7 +317,7 @@ verapol_source_repository_commit() {
     mkdir -p "${work_diraa}/repo/${clean_path}"
     cp -f "$cor_filea" "${work_diraa}/repo/${clean_path}/corest.txt"
     cp -f "$aux_filea" "${work_diraa}/repo/${clean_path}/auxile.txt"
-    cp -f "$ref_filea" "${work_diraa}/repo/${clean_path}/refine.txt"
+    cp -f "$flt_filea" "${work_diraa}/repo/${clean_path}/filters.txt"
     cp -f "$pol_filea" "${work_diraa}/repo/${clean_path}/pooler.txt"
 
     (
@@ -328,15 +328,15 @@ verapol_source_repository_commit() {
         git add \
             "${clean_path}/corest.txt" \
             "${clean_path}/auxile.txt" \
-            "${clean_path}/refine.txt" \
+            "${clean_path}/filters.txt" \
             "${clean_path}/pooler.txt"
 
         if git diff --cached --quiet; then
             echo "No changes detected in ${clean_path}/ for ${repo_desta}."
         else
-            git commit -m "chore(${clean_path}): update corest.txt, auxile.txt, refine.txt, and pooler.txt"
+            git commit -m "chore(${clean_path}): update corest.txt, auxile.txt, filters.txt, and pooler.txt"
             git push origin HEAD
-            echo "Pushed corest.txt, auxile.txt, refine.txt, and pooler.txt to ${repo_desta} (${clean_path}/)."
+            echo "Pushed corest.txt, auxile.txt, filters.txt, and pooler.txt to ${repo_desta} (${clean_path}/)."
         fi
     )
 
