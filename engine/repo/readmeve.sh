@@ -642,16 +642,16 @@ _verapol_repository_readme_push() {
 
 verapol_repository_readme_proc() {
 
-    _verapol_repository_readme_pull
-    _verapol_repository_readme_data
-    _verapol_repository_readme_lead
-    _verapol_repository_readme_desc
-    _verapol_repository_readme_docs
-    _verapol_repository_readme_isue
-    _verapol_repository_readme_talk
-    _verapol_repository_readme_feat
-    _verapol_repository_readme_pack
-    _verapol_repository_readme_deps
+    _verapol_repository_readme_pull &&
+    _verapol_repository_readme_data &&
+    _verapol_repository_readme_lead &&
+    _verapol_repository_readme_desc &&
+    _verapol_repository_readme_docs &&
+    _verapol_repository_readme_isue &&
+    _verapol_repository_readme_talk &&
+    _verapol_repository_readme_feat &&
+    _verapol_repository_readme_pack &&
+    _verapol_repository_readme_deps &&
     _verapol_repository_readme_push
 }
 
