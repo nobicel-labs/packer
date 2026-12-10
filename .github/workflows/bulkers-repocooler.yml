@@ -1,4 +1,4 @@
-name: Package Repository Coolers
+name: Package Repository Cooler
 
 on:
   workflow_dispatch:
