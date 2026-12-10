@@ -4,57 +4,309 @@
 
 
 _verapol_repository_creator_desc() {
-    
-    # Setup Repository Topic
-    # extract data from page_data, find data at <table id="pkginfo"><tr><th>Provides:</th><td>[VALUE]</td></tr>
-    # save as data_tags
-    # add data_gats to repository topics. Edit repository details > Topics
-    echo "create topic"
+    # Step 1: Load environment variables and target repository info (13-char vars)
+    echo "[STEP 1] Loading environment variables and target repository info..."
+    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local target_organs="${TARGET_ORGAN:-}"
+    local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_vals}"
+    local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
+    local github_tkn_id="${GITHUB_TOKEN:-}"
+    local raw_page_html="${page_data:-}"
+    local pkg_desc_text=""
+
+    # Step 2: Validate page_data and target repository inputs
+    echo "[STEP 2] Testing page_data and target repository parameters..."
+    if [[ -z "$raw_page_html" ]]; then
+        echo "[WARN] page_data is empty. Skipping repository description update."
+        return 0
+    fi
+
+    if [[ -z "$target_organs" || -z "$pkg_name_vals" ]]; then
+        echo "[ERROR] Missing TARGET_ORGAN or PACKAG_NAMES."
+        return 1
+    fi
+
+    # Step 3: Extract Description from <table id="pkginfo"> using awk
+    echo "[STEP 3] Extracting Description from #pkginfo in page_data..."
+    pkg_desc_text="$(printf '%s\n' "$raw_page_html" | awk '
+        BEGIN { in_table = 0; in_row = 0; row_buf = ""; val = "" }
+        /<table[^>]*id=["\x27]pkginfo["\x27]/ { in_table = 1; next }
+        in_table && /<\/table>/ { in_table = 0; exit }
+        in_table && /<tr[^>]*>/ { in_row = 1; row_buf = ""; next }
+        in_row && /<\/tr>/ {
+            if (row_buf ~ /<th[^>]*>[[:space:]]*Description:?[[:space:]]*<\/th>/) {
+                if (match(row_buf, /<td[^>]*>.*<\/td>/)) {
+                    val = substr(row_buf, RSTART, RLENGTH)
+                    gsub(/<[^>]+>/, " ", val)
+                    gsub(/&amp;/, "\\&", val)
+                    gsub(/&lt;/, "<", val)
+                    gsub(/&gt;/, ">", val)
+                    gsub(/&quot;/, "\"", val)
+                    gsub(/&#39;/, "\047", val)
+                    gsub(/[[:space:]]+/, " ", val)
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+                    print val
+                    exit
+                }
+            }
+            in_row = 0
+            next
+        }
+        in_row { row_buf = row_buf " " $0 }
+    ' || true)"
+
+    # Step 4: Verify extracted description before updating remote repository
+    echo "[STEP 4] Validating extracted description..."
+    if [[ -z "$pkg_desc_text" ]]; then
+        echo "[WARN] Description not found in page_data. Skipping description update."
+        return 0
+    fi
+    echo "[INFO] Extracted description: ${pkg_desc_text}"
+
+    # Step 5: Apply description to newly created repository via gh CLI
+    echo "[STEP 5] Updating description on repository ${full_repo_str}..."
+    if [[ -n "$github_tkn_id" ]] && command -v gh >/dev/null 2>&1; then
+        gh repo edit "$full_repo_str" --description "$pkg_desc_text"
+    else
+        echo "[WARN] GITHUB_TOKEN or gh CLI not available. Skipping gh repo edit."
+    fi
+
+    return 0
 }
 
 _verapol_repository_creator_rels() {
-    
-    # check package is build or compile
-    # if true
-    # checked Edit repository details > Include in the home page > Release
-    echo "check release"
+    # Step 1: Load variables with uniform 13-character names
+
+    echo "[STEP 1] Loading variables..."
+    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local target_organs="${TARGET_ORGAN:-}"
+    local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
+    local compile_lists=",${COMPILE_LIST// /},"
+
+    # Step 2: Check if package exists in COMPILE_LIST and enable release section
+    echo "[STEP 2] Checking release eligibility for ${pkg_name_vals}..."
+    if [[ -n "$pkg_name_vals" && "$compile_lists" == *",${pkg_name_vals},"* ]]; then
+        echo "[INFO] ${pkg_name_vals} matched COMPILE_LIST. Enabling homepage release..."
+        gh api -X PATCH "repos/${full_repo_str}" -f has_releases=true >/dev/null 2>&1 || true
+    else
+        echo "[INFO] ${pkg_name_vals} skipped."
+    fi
 }
 
 _verapol_repository_creator_tags() {
-    # Setup Repository Topic
-    # extract data from page_data, find data at <table id="pkginfo"><tr><th>Provides:</th><td>[VALUE]</td></tr>
-    # save as data_tags
-    # add data_gats to repository topics. Edit repository details > Topics
+    # Step 1: Load environment variables with uniform 13-character names
+    echo "[STEP 1] Loading variables for repository topics..."
+    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local target_organs="${TARGET_ORGAN:-}"
+    local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
+    local raw_page_html="${page_data:-}"
+    local data_tags_val=""
+    local topic_args_ar=()
+
+    # Step 2: Validate page_data and target repository
+    echo "[STEP 2] Validating page_data and target repository..."
+    if [[ -z "$raw_page_html" || -z "$full_repo_str" ]]; then
+        echo "[WARN] Missing page_data or target repository. Skipping topics."
+        return 0
+    fi
+
+    # Step 3: Extract Provides value from <table id="pkginfo"> and normalize into data_tags
+    echo "[STEP 3] Extracting Provides from #pkginfo into data_tags..."
+    data_tags_val="$(printf '%s\n' "$raw_page_html" | awk '
+        BEGIN { in_table = 0; in_row = 0; row_buf = ""; val = "" }
+        /<table[^>]*id=["\x27]pkginfo["\x27]/ { in_table = 1; next }
+        in_table && /<\/table>/ { in_table = 0; exit }
+        in_table && /<tr[^>]*>/ { in_row = 1; row_buf = ""; next }
+        in_row && /<\/tr>/ {
+            if (row_buf ~ /<th[^>]*>[[:space:]]*Provides:?[[:space:]]*<\/th>/) {
+                if (match(row_buf, /<td[^>]*>.*<\/td>/)) {
+                    val = substr(row_buf, RSTART, RLENGTH)
+                    gsub(/<[^>]+>/, " ", val)
+                    gsub(/&amp;/, "\\&", val)
+                    gsub(/&lt;/, "<", val)
+                    gsub(/&gt;/, ">", val)
+                    gsub(/&quot;/, "\"", val)
+                    gsub(/&#39;/, "\047", val)
+                    gsub(/[[:space:]]+/, " ", val)
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+                    print val
+                    exit
+                }
+            }
+            in_row = 0
+            next
+        }
+        in_row { row_buf = row_buf " " $0 }
+    ' || true)"
+
+    if [[ -z "$data_tags_val" ]]; then
+        echo "[WARN] Provides not found in page_data. Skipping topics update."
+        return 0
+    fi
+    echo "[INFO] data_tags=${data_tags_val}"
+
+    # Step 4: Format and apply topics to repository via gh CLI
+    echo "[STEP 4] Applying topics to ${full_repo_str}..."
+    while IFS= read -r raw_item; do
+        # Normalize to GitHub topic format: lowercase, alphanumeric & hyphen only
+        clean_item="$(printf '%s' "$raw_item" \
+            | tr '[:upper:]' '[:lower:]' \
+            | sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//; s/-+/-/g' \
+            | cut -c1-50)"
+        if [[ -n "$clean_item" ]]; then
+            topic_args_ar+=(--add-topic "$clean_item")
+        fi
+    done < <(printf '%s\n' "$data_tags_val" | tr ',' '\n')
+
+    if [[ ${#topic_args_ar[@]} -gt 0 ]] && command -v gh >/dev/null 2>&1; then
+        gh repo edit "$full_repo_str" "${topic_args_ar[@]}"
+        echo "[INFO] Topics updated for ${full_repo_str}."
+    else
+        echo "[WARN] No valid topics or gh CLI unavailable."
+    fi
+
     echo "Topics"
+    return 0
 }
+
 
 _verapol_repository_creator_link() {
-    # Setup Repository Link
-    # extract data from page_data, find data at <table id="pkginfo"><tr><th>Repository</th><td>[VALUE]</td></tr>
-    # save as data_link
-    # add data_link to repository link. Edit repository details > Website
+    # Step 1: Load environment variables with uniform 13-character names
+    echo "[STEP 1] Loading variables for repository homepage link..."
+    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local target_organs="${TARGET_ORGAN:-}"
+    local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
+    local raw_page_html="${page_data:-}"
+    local data_link_val=""
+    local clean_link_st=""
+
+    # Step 2: Validate page_data and target repository
+    echo "[STEP 2] Validating page_data and target repository..."
+    if [[ -z "$raw_page_html" || -z "$full_repo_str" ]]; then
+        echo "[WARN] Missing page_data or target repository. Skipping link."
+        return 0
+    fi
+
+    # Step 3: Extract Repository value from <table id="pkginfo"> into data_link
+    echo "[STEP 3] Extracting Repository from #pkginfo into data_link..."
+    data_link_val="$(printf '%s\n' "$raw_page_html" | awk '
+        BEGIN { in_table = 0; in_row = 0; row_buf = ""; val = "" }
+        /<table[^>]*id=["\x27]pkginfo["\x27]/ { in_table = 1; next }
+        in_table && /<\/table>/ { in_table = 0; exit }
+        in_table && /<tr[^>]*>/ { in_row = 1; row_buf = ""; next }
+        in_row && /<\/tr>/ {
+            if (row_buf ~ /<th[^>]*>[[:space:]]*Repository:?[[:space:]]*<\/th>/) {
+                if (match(row_buf, /<td[^>]*>.*<\/td>/)) {
+                    val = substr(row_buf, RSTART, RLENGTH)
+                    gsub(/<[^>]+>/, " ", val)
+                    gsub(/&amp;/, "\\&", val)
+                    gsub(/&lt;/, "<", val)
+                    gsub(/&gt;/, ">", val)
+                    gsub(/&quot;/, "\"", val)
+                    gsub(/&#39;/, "\047", val)
+                    gsub(/[[:space:]]+/, " ", val)
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+                    print val
+                    exit
+                }
+            }
+            in_row = 0
+            next
+        }
+        in_row { row_buf = row_buf " " $0 }
+    ' || true)"
+
+    clean_link_st="$(printf '%s' "$data_link_val" | awk '{print $1}')"
+    if [[ -z "$clean_link_st" ]]; then
+        echo "[WARN] Repository link not found in page_data. Skipping homepage update."
+        return 0
+    fi
+    echo "[INFO] data_link=${clean_link_st}"
+
+    # Step 4: Set repository website/homepage via gh CLI
+    echo "[STEP 4] Setting homepage link on ${full_repo_str}..."
+    if command -v gh >/dev/null 2>&1; then
+        gh repo edit "$full_repo_str" --homepage "$clean_link_st"
+        echo "[INFO] Homepage updated to ${clean_link_st}."
+    else
+        echo "[WARN] gh CLI not available. Skipping homepage update."
+    fi
+
     echo "Add Link"
+    return 0
 }
+
 
 _verapol_repository_creator_subs() {
-    # register git submodule
-    # get pkg build file https://gitlab.archlinux.org/archlinux/packaging/packages/[package_name]
-    # clone to targetdir/builder/maker
+    # Step 1: Load environment variables with uniform 13-character names
+    echo "[STEP 1] Loading variables for git submodule registration..."
+    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local target_organs="${TARGET_ORGAN:-}"
+    local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_vals}"
+    local sub_base_urls="https://gitlab.archlinux.org/archlinux/packaging/packages"
+    local sub_repo_urls="${sub_base_urls}/${pkg_name_vals}.git"
+    local sub_target_dr="builder/maker"
+    local full_sub_path="${repo_dir_path}/${sub_target_dr}"
+
+    # Step 2: Validate required inputs and local repository directory
+    echo "[STEP 2] Validating PACKAG_NAMES and repository directory..."
+    if [[ -z "$pkg_name_vals" || ! -d "${repo_dir_path}/.git" ]]; then
+        echo "[WARN] Missing PACKAG_NAMES or git repository at ${repo_dir_path}. Skipping submodule."
+        return 0
+    fi
+
+    # Step 3: Check if package exists on Arch Linux GitLab packaging remote
+    echo "[STEP 3] Checking remote existence at ${sub_repo_urls}..."
+    if ! git ls-remote --exit-code "$sub_repo_urls" HEAD >/dev/null 2>&1; then
+        echo "[WARN] Package '${pkg_name_vals}' not found at ${sub_repo_urls}. Skipping submodule."
+        return 0
+    fi
+
+    # Step 4: Prepare target path and register git submodule at builder/maker
+    echo "[STEP 4] Registering submodule ${sub_repo_urls} at ${sub_target_dr}..."
+    mkdir -p "$(dirname "$full_sub_path")"
+    if [[ -e "$full_sub_path" && ! -d "${full_sub_path}/.git" ]]; then
+        rm -rf "$full_sub_path"
+    fi
+
+    git -C "$repo_dir_path" submodule add --force "$sub_repo_urls" "$sub_target_dr"
+    echo "[INFO] Submodule added to ${full_sub_path}."
+
     return 0
 }
+
 
 _verapol_repository_creator_data() {
-    # parse html
-    # get data from https://archlinux.org/packages/extra/x86_64/[package_name]
-    # scraping html
-    # save on varible page_data
-    # export page_data
-    return 0
+    # Step 1: Load target environment variables with uniform 13-character variable names
+    echo "[STEP 1] Loading package name, architecture, and target URL..."
+    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local arch_typs_val="${ARCHIE_MODEL:-x86_64}"
+    local target_organs="${TARGET_ORGAN:-}"
+    local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_vals}"
+    local pkg_page_urls="https://archlinux.org/packages/extra/${arch_typs_val}/${pkg_name_vals}/"
+    local raw_html_data=""
+    local pkg_desc_text=""
+
+    # Step 2: Validate required package name input
+    echo "[STEP 2] Validating PACKAG_NAMES..."
+    if [[ -z "$pkg_name_vals" ]]; then
+        echo "[ERROR] Missing PACKAG_NAMES."
+        return 1
+    fi
+
+    # Step 3: Fetch HTML page from Arch Linux packages site using curl
+    echo "[STEP 3] Fetching HTML from ${pkg_page_urls}..."
+    if command -v curl >/dev/null 2>&1; then
+        raw_html_data="$(curl -fsSL "$pkg_page_urls" || true)"
+        page_data= $raw_html_data;
+        export page_data;
+    fi
 }
 
 
-verapol_repository_creator_make() {
-    # Step 1: Load target environment variables and repository paths
+_verapol_repository_creator_make() {
+
+    # step 1: load target environment variables and repository paths
     echo "[STEP 1] Loading environment variables and repository paths..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
@@ -66,14 +318,14 @@ verapol_repository_creator_make() {
     local author_mail_s="${CUSTOM_EMAIL:-null@yuros.org}"
     local github_tkn_id="${GITHUB_TOKEN:-}"
 
-    # Step 2: Validate required package and organization inputs
+    # step 2: validate required package and organization inputs
     echo "[STEP 2] Validating package name and target organization..."
     if [[ -z "$pkg_name_vals" || -z "$target_organs" ]]; then
         echo "[ERROR] Missing PACKAG_NAMES or TARGET_ORGAN."
         return 1
     fi
 
-    # Step 3: Check existing local directory and auto.json configuration
+    # step 3: check existing local directory and auto.json configuration
     echo "[STEP 3] Checking local directory (${repo_dir_path}) and auto.json..."
     if [[ -d "$repo_dir_path" ]]; then
         if [[ -f "$auto_file_cfg" ]]; then
@@ -88,7 +340,7 @@ verapol_repository_creator_make() {
         fi
     fi
 
-    # Step 4: Clone template repository and prepare a clean single initial commit on main
+    # step 4: Clone template repository and prepare a clean single initial commit on main
     echo "[STEP 4] Cloning template from ${tmpl_repo_url} to ${repo_dir_path}..."
     mkdir -p "$(dirname "$repo_dir_path")"
     git clone --depth=1 "$tmpl_repo_url" "$repo_dir_path"
@@ -103,7 +355,7 @@ verapol_repository_creator_make() {
     git -C "$repo_dir_path" commit -m "chore(${pkg_name_vals}): initialize packer repository"
     git -C "$repo_dir_path" fsck --no-dangling
 
-    # Step 5: Create remote repository on target organization and push branch main
+    # step 5: Create remote repository on target organization and push branch main
     echo "[STEP 5] Ensuring remote repository ${full_repo_str} exists and pushing main..."
     if [[ -n "$github_tkn_id" ]] && command -v gh >/dev/null 2>&1; then
         if ! gh repo view "$full_repo_str" >/dev/null 2>&1; then
@@ -126,9 +378,13 @@ verapol_repository_creator_make() {
 
 verapol_repository_creator_proc() {
 
-    
-    
-    verapol_repository_creator_make
+    _verapol_repository_creator_make
+    _verapol_repository_creator_data
+    _verapol_repository_creator_desc
+    _verapol_repository_creator_rels
+    _verapol_repository_creator_tags
+    _verapol_repository_creator_link
+    _verapol_repository_creator_subs
 }
 
 verapol_repository_creator_stat() {
