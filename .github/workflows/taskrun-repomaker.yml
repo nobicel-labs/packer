@@ -217,7 +217,15 @@ jobs:
       - name: Dispatch taskrun-repocooler.yml
         run: |
           set -euo pipefail
+          
+          total_packs="${PACK_COUNTS:-0}"
           next_counts=$((BUILDS_FROMS + MATRIX_RUNER))
+
+          if [[ ! "$total_packs" =~ ^[0-9]+$ || "$next_counts" -gt "$total_packs" ]]; then
+            echo "No remaining repositories to build (next offset: ${next_counts}, total packages: ${total_packs})."
+            exit 0
+          fi
+
           PAYLOAD_JSON=$(printf '{"distro_target":"%s","release_model":"%s","archie_models":"%s","package_group":"%s","building_from":"%s","matrix_runers":"%s","custom_source":"%s","custom_postur":"%s"}' \
             "$TARGET_ORGAN" \
             "$RELEAS_MODEL" \
