@@ -69,12 +69,12 @@ wait_and_dispatch_workflow() {
     local wait_minutes="${2:-5}"
     local target_ref="${3:-}"
     local inputs_json="${4:-{\}}"
-    local gh_token="${github_token:-${GITHUB_TOKEN:-}}"
-    local gh_repo="${github_repository:-${GITHUB_REPOSITORY:-}}"
-    local default_ref="${github_ref_name:-${GITHUB_REF_NAME:-main}}"
+    local gh_token="${ght_token_x:-${github_token:-${GITHUB_TOKEN:-}}}"
+    local gh_repo="${github_repo:-${GITHUB_REPOSITORY:-}}"
+    local default_ref="${github_refn:-${github_ref:-${GITHUB_REF_NAME:-main}}}"
 
     if [[ -z "$gh_token" || -z "$gh_repo" ]]; then
-        echo "Error: github_token / GITHUB_TOKEN and github_repository / GITHUB_REPOSITORY are required." >&2
+        echo "Error: ght_token_x / GITHUB_TOKEN and github_repo / GITHUB_REPOSITORY are required." >&2
         return 1
     fi
 

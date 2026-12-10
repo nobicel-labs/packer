@@ -10,7 +10,7 @@ on:
       wait_minutes:
         description: "Minutes to wait before dispatching target workflow"
         required: true
-        default: "3"
+        default: "5"
       ref:
         description: "Git ref (branch/tag) to dispatch workflow on"
         required: false
@@ -42,15 +42,15 @@ jobs:
       - name: Wait and dispatch target workflow
         shell: bash
         env:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          github_repository: ${{ github.repository }}
-          github_ref_name: ${{ github.ref_name }}
-          workflow_file: ${{ inputs.workflow_file }}
-          wait_minutes: ${{ inputs.wait_minutes }}
-          target_ref: ${{ inputs.ref }}
+          ght_token_x: ${{ secrets.GITHUB_TOKEN }}
+          github_repo: ${{ github.repository }}
+          github_refn: ${{ github.ref_name }}
+          target_file: ${{ inputs.workflow_file || 'taksrun-repomaker.yml' }}
+          wait_minute: ${{ inputs.wait_minutes || '5' }}
+          target_refx: ${{ inputs.ref }}
           inputs_json: ${{ inputs.inputs_json }}
         run: |
           set -euo pipefail
-          chmod +x engine/main/taskrun-cooldowns.sh
-          source engine/main/taskrun-cooldowns.sh
-          wait_and_dispatch_workflow "$workflow_file" "$wait_minutes" "$target_ref" "$inputs_json"
+          chmod +x engine/main/runner-cooldown.sh
+          source engine/main/runner-cooldown.sh
+          wait_and_dispatch_workflow "$target_file" "$wait_minute" "$target_refx" "$inputs_json"

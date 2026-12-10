@@ -215,6 +215,7 @@ jobs:
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
       TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
       TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
+      FLOW_RUNNERS: "taksrun-repomaker.yml"
     steps:
       - name: Dispatch taskrun-cooldowns.yml
         run: |
@@ -232,7 +233,7 @@ jobs:
 
           gh workflow run taskrun-cooldowns.yml \
             --repo "${GITHUB_REPOSITORY}" \
-            -f workflow_file="${GITHUB_WORKFLOW_REF##*/}" \
+            -f workflow_file="${FLOW_RUNNERS##*/}" \
             -f wait_minutes="5" \
             -f ref="${GITHUB_REF_NAME}" \
             -f inputs_json="$PAYLOAD_JSON" \
