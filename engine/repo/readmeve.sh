@@ -60,7 +60,6 @@ _verapol_repository_readme_lead() {
 
 
 _verapol_repository_readme_desc() {
-    
     local package_names="${PACKAG_NAMES:-}"
     local archie_models="${ARCHIE_MODEL:-x86_64}"
     local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
@@ -100,10 +99,9 @@ _verapol_repository_readme_desc() {
         echo "[WARN] Package HTML or parser script ('${parser_script}') unavailable."
     fi
 
-    # Format description text from --desc (avoid falling back to raw package title/name unless empty)
-    local desc_source_s="$raw_desc_text"
+    # Normalize hyphens to spaces and capitalize the first character
     local spaced_desc_s
-    spaced_desc_s="$(printf '%s' "$desc_source_s" | tr '-' ' ' | sed -E 's/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+    spaced_desc_s="$(printf '%s' "$raw_desc_text" | tr '-' ' ' | sed -E 's/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
     local desc_contents
     desc_contents="$(printf '%s' "$spaced_desc_s" | awk '{
         if (length($0) > 0) {
@@ -113,11 +111,11 @@ _verapol_repository_readme_desc() {
         }
     }')"
 
-    # Replace **[PACKAGE_DESCRIPTION]** with description (keep placeholder untouched if --desc is empty)
+    # Replace [PACKAGE_DESCRIPTOR] natively in Bash
     echo "[STEP] Writing description ('${desc_contents}') into ${readme_stages}..."
     local readme_raw_s
     readme_raw_s="$(<"$readme_stages")"
-    local target_mark="**[PACKAGE_DESCRIPTION]**"
+    local target_mark="[PACKAGE_DESCRIPTOR]"
 
     if [[ -z "$desc_contents" ]]; then
         echo "[WARN] Description from --desc is empty; leaving '${target_mark}' unchanged."
@@ -125,13 +123,12 @@ _verapol_repository_readme_desc() {
         return 0
     fi
 
-    local repl_string="**${desc_contents}**"
     if [[ "$readme_raw_s" == *"$target_mark"* ]]; then
-        readme_raw_s="${readme_raw_s//"$target_mark"/"$repl_string"}"
+        readme_raw_s="${readme_raw_s//"$target_mark"/"$desc_contents"}"
         printf '%s\n' "$readme_raw_s" > "$readme_stages"
     else
         echo "[WARN] '${target_mark}' not found in ${readme_stages}; appending description..."
-        printf '%s\n\n%s\n' "$readme_raw_s" "$repl_string" > "$readme_stages"
+        printf '%s\n\n%s\n' "$readme_raw_s" "$desc_contents" > "$readme_stages"
     fi
 
     export desc_contents
