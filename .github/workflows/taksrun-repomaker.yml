@@ -189,7 +189,7 @@ jobs:
         if: ${{ steps.step_clone.outcome == 'success' && steps.step_readme.outcome == 'success' && steps.step_compile.outcome == 'success' }}
         run: |
           set -euo pipefail
-          source engine/repo/repostory-matrixer.sh
+          source engine/repo/repository-repolist.sh
           verapol_matrix_repository_replist
 
   dispatch-cooldown:
