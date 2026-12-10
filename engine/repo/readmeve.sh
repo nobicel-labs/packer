@@ -560,7 +560,7 @@ verapol_repository_readme_stat() {
     local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_val}"
     local auto_file_cfg="${repo_dir_path}/config/auto.json"
 
-    if [[ ! -f "$auto_file_cfg" && "$force_release" == "true" ]]; then
+    if [[ ! -f "$auto_file_cfg" || "$force_release" == "true" ]]; then
         checkstatuse="true"
         export auto_file_cfg
     else
