@@ -51,6 +51,6 @@ jobs:
           inputs_json: ${{ inputs.inputs_json }}
         run: |
           set -euo pipefail
-          chmod +x engine/main/runner-cooldown.sh
-          source engine/main/runner-cooldown.sh
+          chmod +x engine/repo/repository-coolers.sh
+          source engine/repo/repository-coolers.sh
           wait_and_dispatch_workflow "$target_file" "$wait_minute" "$target_refx" "$inputs_json"
