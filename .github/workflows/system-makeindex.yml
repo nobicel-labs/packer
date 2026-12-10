@@ -72,5 +72,5 @@ jobs:
             source engine/help/telegram-notifier.sh
           fi
 
-          source engine/main/indexers.sh
+          source engine/core/indexers.sh
           verapol_source_repository_checks
