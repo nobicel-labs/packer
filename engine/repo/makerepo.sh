@@ -40,6 +40,7 @@ _verapol_repository_creator_subs() {
     # register git submodule
     # get pkg build file https://gitlab.archlinux.org/archlinux/packaging/packages/[package_name]
     # clone to targetdir/builder/maker
+    return 0
 }
 
 _verapol_repository_creator_data() {
@@ -48,11 +49,12 @@ _verapol_repository_creator_data() {
     # scraping html
     # save on varible page_data
     # export page_data
+    return 0
 }
 
 
 verapol_packers_repository_make() {
-    
+
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
     local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_vals}"
@@ -86,38 +88,37 @@ verapol_packers_repository_proc() {
 
     
     
-    _verapol_repository_creator_make
+    verapol_repository_creator_make
 }
 
 verapol_packers_repository_stat() {
-
-    local checkstatuses=""
-    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local checkstatuse=""
+    local pkg_name_val="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
     local force_release="${RELASE_FORCE:-false}"
-    local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_vals}"
+    local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_val}"
     local auto_file_cfg="${repo_dir_path}/config/auto.json"
 
-    if [[ -z "$pkg_name_vals" || -z "$target_organs" ]]; then
-        checkstatuses="false"
-        echo "$checkstatuses"
+    if [[ -z "$pkg_name_val" || -z "$target_organs" ]]; then
+        checkstatuse="false"
+        echo "$checkstatuse"
         return 0
     fi
 
     if [[ ! -d "$repo_dir_path" ]]; then
-        checkstatuses="true"
-        echo "$checkstatuses"
+        checkstatuse="true"
+        echo "$checkstatuse"
         return 0
     fi
-    
 
     if [[ ! -f "$auto_file_cfg" && "$force_release" == "true" ]]; then
-        checkstatuses="true"
+        checkstatuse="true"
+        export auto_file_cfg
     else
-        checkstatuses="false"
+        checkstatuse="false"
     fi
-    export $auto_file_cfg;
-    echo "$checkstatuses"
+
+    echo "$checkstatuse"
 }
 
 
