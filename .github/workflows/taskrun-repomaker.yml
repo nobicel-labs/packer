@@ -224,9 +224,9 @@ jobs:
             "$POSTUR_REPOS")
 
           gh workflow run taskrun-repocooler.yml \
-            --repo "${GITHUB_REPOSITORY}" \
             -f wait_minutes="1" \
             -f ref="${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
             -f inputs_json="$PAYLOAD_JSON" \
             -f workflow_file="${FLOW_RUNNERS##*/}" \
             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"
