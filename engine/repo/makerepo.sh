@@ -280,6 +280,7 @@ _verapol_repository_creator_subs() {
 
 
 _verapol_repository_creator_page() {
+
     # Step 1: Load environment variables with uniform 13-character names
     echo "[STEP 1] Loading variables for GitHub Pages workflow source..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
@@ -332,6 +333,68 @@ _verapol_repository_creator_page() {
         echo "[INFO] GitHub Pages enabled with GitHub Actions (${page_bld_type}) for ${full_repo_str}."
     fi
 
+    return 0
+}
+
+
+_verapol_repository_creator_team() {
+    # Step 1: Load environment variables with uniform 13-character names
+    echo "[STEP 1] Loading variables for organization team and repo access..."
+    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local target_organs="${TARGET_ORGAN:-}"
+    local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
+    local github_tkn_id="${GITHUB_TOKEN:-}"
+    local team_slug_val="${TEAM_SLUG_NAME:-devpack}"
+    local team_perm_lvl="${TEAM_PERM_LEVEL:-push}"
+    local chk_team_slug=""
+
+    # Step 2: Validate required organization, repo, and gh CLI
+    echo "[STEP 2] Validating TARGET_ORGAN, target repository, and gh CLI..."
+    if [[ -z "$target_organs" || -z "$full_repo_str" || "$full_repo_str" == "/" ]]; then
+        echo "[WARN] Missing TARGET_ORGAN or target repository. Skipping team setup."
+        return 0
+    fi
+
+    if ! command -v gh >/dev/null 2>&1; then
+        echo "[WARN] gh CLI not available. Skipping team setup."
+        return 0
+    fi
+
+    # Step 3: Check if team exists in organization; create if not found
+    echo "[STEP 3] Checking if team '${team_slug_val}' exists in ${target_organs}..."
+    if [[ -n "$github_tkn_id" ]]; then
+        chk_team_slug="$(GH_TOKEN="$github_tkn_id" gh api "orgs/${target_organs}/teams/${team_slug_val}" --jq '.slug // empty' 2>/dev/null || true)"
+    else
+        chk_team_slug="$(gh api "orgs/${target_organs}/teams/${team_slug_val}" --jq '.slug // empty' 2>/dev/null || true)"
+    fi
+
+    if [[ -z "$chk_team_slug" ]]; then
+        echo "[INFO] Team '${team_slug_val}' not found in ${target_organs}. Creating team..."
+        if [[ -n "$github_tkn_id" ]]; then
+            GH_TOKEN="$github_tkn_id" gh api -X POST "orgs/${target_organs}/teams" \
+                -f name="${team_slug_val}" \
+                -f privacy="closed" >/dev/null
+        else
+            gh api -X POST "orgs/${target_organs}/teams" \
+                -f name="${team_slug_val}" \
+                -f privacy="closed" >/dev/null
+        fi
+        echo "[INFO] Team '${team_slug_val}' created in ${target_organs}."
+    else
+        echo "[INFO] Team '${chk_team_slug}' already exists in ${target_organs}."
+    fi
+
+    # Step 4: Grant team access to the target repository
+    echo "[STEP 4] Granting '${team_slug_val}' (${team_perm_lvl}) access to ${full_repo_str}..."
+    if [[ -n "$github_tkn_id" ]]; then
+        GH_TOKEN="$github_tkn_id" gh api -X PUT "orgs/${target_organs}/teams/${team_slug_val}/repos/${full_repo_str}" \
+            -f permission="${team_perm_lvl}" >/dev/null
+    else
+        gh api -X PUT "orgs/${target_organs}/teams/${team_slug_val}/repos/${full_repo_str}" \
+            -f permission="${team_perm_lvl}" >/dev/null
+    fi
+
+    echo "[INFO] Granted '${team_slug_val}' access to ${full_repo_str} (permission=${team_perm_lvl})."
     return 0
 }
 
