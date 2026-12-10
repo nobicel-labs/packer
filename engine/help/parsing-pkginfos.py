@@ -209,6 +209,8 @@ def _build_parser() -> argparse.ArgumentParser:
     # Example: printf '%s\n' "$page_data" | python3 parsing-pkginfos_2.py --dump-json
     group.add_argument("--dump-json", action="store_true", help="Dump all parsed fields as JSON")
 
+    group.add_argument("--upstream", action="store_true", help="Extract Upstream URL")
+
     return parser
 
 
@@ -268,6 +270,7 @@ def main() -> int:
     field_map: dict[bool, str] = {
         args.arch: "architecture",
         args.repo: "repository",
+        args.upstream: "upstream",
         args.licenses: "license(s)",
         args.provides: "provides",
         args.replaces: "replaces",
