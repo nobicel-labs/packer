@@ -214,8 +214,8 @@ verapol_packers_repository_proc() {
     if [[ -d "${targetfoldir}/.git" ]]; then
         rm -fr "$targetfoldir"
     fi
-    
-    git clone --depth 1 "https://github.com/rozard-labs/packers.git" "$targetfoldir" >/dev/null 2>&1 || true
+
+    git clone --depth 1 "https://github.com/rozard-labs/packers.git" "$targetfoldir"
 
     # Create remote GitHub repository if lookup returns HTTP 404.
     if [[ -n "$orgnamevalue" && -n "$pkgnamevalue" && -n "$tokensecretv" ]]; then
