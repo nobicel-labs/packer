@@ -337,30 +337,40 @@ _verapol_repository_creator_page() {
 }
 
 
+# reggister team devpack ke repository
 _verapol_repository_creator_team() {
+
     # Step 1: Load environment variables with uniform 13-character names
-    echo "[STEP 1] Loading variables for organization team and repo access..."
+    echo "[STEP 1] Loading variables to register 'devpack' team to repository..."
     local pkg_name_vals="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
-    local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
+    local full_repo_str="${repo_name:-${GITHUB_REPOSITORY:-}}"
     local github_tkn_id="${GITHUB_TOKEN:-}"
     local team_slug_val="${TEAM_SLUG_NAME:-devpack}"
     local team_perm_lvl="${TEAM_PERM_LEVEL:-push}"
     local chk_team_slug=""
 
-    # Step 2: Validate required organization, repo, and gh CLI
-    echo "[STEP 2] Validating TARGET_ORGAN, target repository, and gh CLI..."
-    if [[ -z "$target_organs" || -z "$full_repo_str" || "$full_repo_str" == "/" ]]; then
-        echo "[WARN] Missing TARGET_ORGAN or target repository. Skipping team setup."
+    # Step 2: Resolve full_repo_str and target_organs cleanly
+    echo "[STEP 2] Validating and resolving organization and target repository..."
+    if [[ -z "$full_repo_str" && -n "$target_organs" && -n "$pkg_name_vals" ]]; then
+        full_repo_str="${target_organs}/${pkg_name_vals}"
+    fi
+
+    if [[ -z "$target_organs" && "$full_repo_str" == */* ]]; then
+        target_organs="${full_repo_str%%/*}"
+    fi
+
+    if [[ -z "$target_organs" || -z "$full_repo_str" || "$full_repo_str" != */* ]]; then
+        echo "[WARN] Unable to resolve organization or target repository. Skipping team registration."
         return 0
     fi
 
     if ! command -v gh >/dev/null 2>&1; then
-        echo "[WARN] gh CLI not available. Skipping team setup."
+        echo "[WARN] gh CLI not available. Skipping team registration."
         return 0
     fi
 
-    # Step 3: Check if team exists in organization; create if not found
+    # Step 3: Check if team exists in organization without creating it
     echo "[STEP 3] Checking if team '${team_slug_val}' exists in ${target_organs}..."
     if [[ -n "$github_tkn_id" ]]; then
         chk_team_slug="$(GH_TOKEN="$github_tkn_id" gh api "orgs/${target_organs}/teams/${team_slug_val}" --jq '.slug // empty' 2>/dev/null || true)"
@@ -369,32 +379,22 @@ _verapol_repository_creator_team() {
     fi
 
     if [[ -z "$chk_team_slug" ]]; then
-        echo "[INFO] Team '${team_slug_val}' not found in ${target_organs}. Creating team..."
-        if [[ -n "$github_tkn_id" ]]; then
-            GH_TOKEN="$github_tkn_id" gh api -X POST "orgs/${target_organs}/teams" \
-                -f name="${team_slug_val}" \
-                -f privacy="closed" >/dev/null
-        else
-            gh api -X POST "orgs/${target_organs}/teams" \
-                -f name="${team_slug_val}" \
-                -f privacy="closed" >/dev/null
-        fi
-        echo "[INFO] Team '${team_slug_val}' created in ${target_organs}."
-    else
-        echo "[INFO] Team '${chk_team_slug}' already exists in ${target_organs}."
+        echo "[WARN] Team '${team_slug_val}' not found in ${target_organs}. Skipping team registration."
+        return 0
     fi
+    echo "[INFO] Team '${chk_team_slug}' found in ${target_organs}."
 
-    # Step 4: Grant team access to the target repository
-    echo "[STEP 4] Granting '${team_slug_val}' (${team_perm_lvl}) access to ${full_repo_str}..."
+    # Step 4: Register team to the target repository
+    echo "[STEP 4] Registering team '${chk_team_slug}' (${team_perm_lvl}) to ${full_repo_str}..."
     if [[ -n "$github_tkn_id" ]]; then
-        GH_TOKEN="$github_tkn_id" gh api -X PUT "orgs/${target_organs}/teams/${team_slug_val}/repos/${full_repo_str}" \
+        GH_TOKEN="$github_tkn_id" gh api -X PUT "orgs/${target_organs}/teams/${chk_team_slug}/repos/${full_repo_str}" \
             -f permission="${team_perm_lvl}" >/dev/null
     else
-        gh api -X PUT "orgs/${target_organs}/teams/${team_slug_val}/repos/${full_repo_str}" \
+        gh api -X PUT "orgs/${target_organs}/teams/${chk_team_slug}/repos/${full_repo_str}" \
             -f permission="${team_perm_lvl}" >/dev/null
     fi
 
-    echo "[INFO] Granted '${team_slug_val}' access to ${full_repo_str} (permission=${team_perm_lvl})."
+    echo "[INFO] Team '${chk_team_slug}' registered to ${full_repo_str} (permission=${team_perm_lvl})."
     return 0
 }
 
