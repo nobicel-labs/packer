@@ -56,7 +56,7 @@ on:
       limit_testing:
         description: "Testing Limit"
         required: false
-        default: "10"
+        default: "1"
         type: string
       readme_source:
         description: "Repo Path"
@@ -211,7 +211,14 @@ jobs:
     needs:
       - prepare-matrix
       - matrix-runners
-    if: ${{ always() && needs.prepare-matrix.result == 'success' && needs.prepare-matrix.outputs.skip_build != 'true' && needs.matrix-runners.result == 'success' }}
+    if: >-
+      ${{
+        always() &&
+        needs.prepare-matrix.result == 'success' &&
+        needs.prepare-matrix.outputs.skip_build != 'true' &&
+        needs.matrix-runners.result == 'success' &&
+        fromJson(inputs.limit_testing || '10') > fromJson(inputs.matrix_runers || '1')
+      }}
     runs-on: ubuntu-latest
     env:
       GITHUB_TOKEN: ${{ secrets.CORE_TOKEN || secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
