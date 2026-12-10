@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Al Muhdil Karim <null@yuros.org>
-# Update Arch Linux repo databases (.db & .files) into target repository packdb/<arch>/
+# Update Arch Linux repo databases (.db & .files) into target repository pacbel/<arch>/
 
 set -euo pipefail
 
@@ -29,7 +29,7 @@ verapol_source_archlinux_corest() {
     local target_organ="${TARGET_ORGAN:-}"
     local source_path=""
     local target_repo=""
-    local packdb_rels=""
+    local pacbel_rels=""
     local temp_folder=""
     local source_file=""
     local target_file=""
@@ -59,7 +59,7 @@ verapol_source_archlinux_corest() {
         return 1
     fi
 
-    packdb_rels="packdb/${architechtu}"
+    pacbel_rels="pacbel/${architechtu}"
 
     temp_folder="$(mktemp -d)"
     source_file="${temp_folder}/core.db.tar.gz"
@@ -125,25 +125,25 @@ verapol_source_archlinux_corest() {
         return 1
     fi
 
-    echo "--[corest Step 3] - Pushing corest.db to ${target_repo}/${packdb_rels}/"
+    echo "--[corest Step 3] - Pushing corest.db to ${target_repo}/${pacbel_rels}/"
     git clone --depth=1 "https://x-access-token:${github_keys}@github.com/${target_repo}.git" "${temp_folder}/repo"
 
-    mkdir -p "${temp_folder}/repo/${packdb_rels}"
-    cp -f "$target_file" "${temp_folder}/repo/${packdb_rels}/corest.db.tar.gz"
-    cp -P "${temp_folder}/corest.db" "${temp_folder}/repo/${packdb_rels}/corest.db"
+    mkdir -p "${temp_folder}/repo/${pacbel_rels}"
+    cp -f "$target_file" "${temp_folder}/repo/${pacbel_rels}/corest.db.tar.gz"
+    cp -P "${temp_folder}/corest.db" "${temp_folder}/repo/${pacbel_rels}/corest.db"
 
     (
         cd "${temp_folder}/repo"
         git config user.name "$author_name"
         git config user.email "$author_mail"
-        git add "${packdb_rels}/corest.db" "${packdb_rels}/corest.db.tar.gz"
+        git add "${pacbel_rels}/corest.db" "${pacbel_rels}/corest.db.tar.gz"
 
         if git diff --cached --quiet; then
-            echo "No changes detected in ${packdb_rels}/corest.db on ${target_repo}."
+            echo "No changes detected in ${pacbel_rels}/corest.db on ${target_repo}."
         else
-            git commit -m "chore(packdb/${architechtu}): update corest.db from arch core.db"
+            git commit -m "chore(pacbel/${architechtu}): update corest.db from arch core.db"
             git push origin HEAD
-            echo "Published corest.db to ${target_repo}/${packdb_rels}/."
+            echo "Published corest.db to ${target_repo}/${pacbel_rels}/."
         fi
     )
 
@@ -163,7 +163,7 @@ verapol_source_archlinux_auxile() {
     local target_organ="${TARGET_ORGAN:-}"
     local source_path=""
     local target_repo=""
-    local packdb_rels=""
+    local pacbel_rels=""
     local temp_folder=""
     local source_file=""
     local target_file=""
@@ -193,7 +193,7 @@ verapol_source_archlinux_auxile() {
         return 1
     fi
 
-    packdb_rels="packdb/${architechtu}"
+    pacbel_rels="pacbel/${architechtu}"
 
     temp_folder="$(mktemp -d)"
     source_file="${temp_folder}/extra.db.tar.gz"
@@ -259,25 +259,25 @@ verapol_source_archlinux_auxile() {
         return 1
     fi
 
-    echo "--[auxile Step 3] - Pushing auxile.db to ${target_repo}/${packdb_rels}/"
+    echo "--[auxile Step 3] - Pushing auxile.db to ${target_repo}/${pacbel_rels}/"
     git clone --depth=1 "https://x-access-token:${github_keys}@github.com/${target_repo}.git" "${temp_folder}/repo"
 
-    mkdir -p "${temp_folder}/repo/${packdb_rels}"
-    cp -f "$target_file" "${temp_folder}/repo/${packdb_rels}/auxile.db.tar.gz"
-    cp -P "${temp_folder}/auxile.db" "${temp_folder}/repo/${packdb_rels}/auxile.db"
+    mkdir -p "${temp_folder}/repo/${pacbel_rels}"
+    cp -f "$target_file" "${temp_folder}/repo/${pacbel_rels}/auxile.db.tar.gz"
+    cp -P "${temp_folder}/auxile.db" "${temp_folder}/repo/${pacbel_rels}/auxile.db"
 
     (
         cd "${temp_folder}/repo"
         git config user.name "$author_name"
         git config user.email "$author_mail"
-        git add "${packdb_rels}/auxile.db" "${packdb_rels}/auxile.db.tar.gz"
+        git add "${pacbel_rels}/auxile.db" "${pacbel_rels}/auxile.db.tar.gz"
 
         if git diff --cached --quiet; then
-            echo "No changes detected in ${packdb_rels}/auxile.db on ${target_repo}."
+            echo "No changes detected in ${pacbel_rels}/auxile.db on ${target_repo}."
         else
-            git commit -m "chore(packdb/${architechtu}): update auxile.db from arch extra.db"
+            git commit -m "chore(pacbel/${architechtu}): update auxile.db from arch extra.db"
             git push origin HEAD
-            echo "Published auxile.db to ${target_repo}/${packdb_rels}/."
+            echo "Published auxile.db to ${target_repo}/${pacbel_rels}/."
         fi
     )
 
@@ -296,7 +296,7 @@ verapol_source_archlinux_system() {
     local target_organ="${TARGET_ORGAN:-}"
     local source_path=""
     local target_repo=""
-    local packdb_rels=""
+    local pacbel_rels=""
     local temp_folder=""
     local target_file=""
 
@@ -314,7 +314,7 @@ verapol_source_archlinux_system() {
         return 1
     fi
 
-    packdb_rels="packdb/${architechtu}"
+    pacbel_rels="pacbel/${architechtu}"
 
     temp_folder="$(mktemp -d)"
     target_file="${temp_folder}/system.db.tar.gz"
@@ -335,25 +335,25 @@ verapol_source_archlinux_system() {
         return 1
     fi
 
-    echo "--[system Step 2] - Pushing system.db to ${target_repo}/${packdb_rels}/"
+    echo "--[system Step 2] - Pushing system.db to ${target_repo}/${pacbel_rels}/"
     git clone --depth=1 "https://x-access-token:${github_keys}@github.com/${target_repo}.git" "${temp_folder}/repo"
 
-    mkdir -p "${temp_folder}/repo/${packdb_rels}"
-    cp -f "$target_file" "${temp_folder}/repo/${packdb_rels}/system.db.tar.gz"
-    cp -P "${temp_folder}/system.db" "${temp_folder}/repo/${packdb_rels}/system.db"
+    mkdir -p "${temp_folder}/repo/${pacbel_rels}"
+    cp -f "$target_file" "${temp_folder}/repo/${pacbel_rels}/system.db.tar.gz"
+    cp -P "${temp_folder}/system.db" "${temp_folder}/repo/${pacbel_rels}/system.db"
 
     (
         cd "${temp_folder}/repo"
         git config user.name "$author_name"
         git config user.email "$author_mail"
-        git add "${packdb_rels}/system.db" "${packdb_rels}/system.db.tar.gz"
+        git add "${pacbel_rels}/system.db" "${pacbel_rels}/system.db.tar.gz"
 
         if git diff --cached --quiet; then
-            echo "No changes detected in ${packdb_rels}/system.db on ${target_repo}."
+            echo "No changes detected in ${pacbel_rels}/system.db on ${target_repo}."
         else
-            git commit -m "chore(packdb/${architechtu}): initialize empty system.db"
+            git commit -m "chore(pacbel/${architechtu}): initialize empty system.db"
             git push origin HEAD
-            echo "Published system.db to ${target_repo}/${packdb_rels}/."
+            echo "Published system.db to ${target_repo}/${pacbel_rels}/."
         fi
     )
 
