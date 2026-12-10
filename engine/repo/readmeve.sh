@@ -61,11 +61,11 @@ _verapol_repository_readme_lead() {
 
 _verapol_repository_readme_desc() {
     local package_names="${PACKAG_NAMES:-}"
-    local archie_models="${ARCHIE_MODEL:-x86_64}"
     local parser_script="${PARSER_SCRIPT:-help/parsing-pkginfos.py}"
+    local pkg_html_s="${page_data:-}"
 
-    # Validate required staging file and package identifier before editing
-    echo "[STEP] Validating staging README file and package name..."
+    # Validate required staging file, package identifier, and HTML source
+    echo "[STEP] Validating staging README file, PACKAG_NAMES, and page_data..."
     if [[ -z "${readme_stages:-}" || ! -f "${readme_stages:-}" ]]; then
         echo "[ERROR] Staging README file is not available: ${readme_stages:-}" >&2
         return 1
@@ -76,32 +76,25 @@ _verapol_repository_readme_desc() {
         return 1
     fi
 
-    # Fetch Arch Linux package HTML page (try extra, then core and multilib)
-    echo "[STEP] Fetching package info page for '${package_names}' (${archie_models})..."
-    local pkg_html_data=""
-    local pkg_repo_list=("extra" "core" "multilib")
-    local cur_repo_name
-    for cur_repo_name in "${pkg_repo_list[@]}"; do
-        local pkg_page_urls="https://archlinux.org/packages/${cur_repo_name}/${archie_models}/${package_names}/"
-        pkg_html_data="$(curl -fsSL "$pkg_page_urls" || true)"
-        if [[ -n "$pkg_html_data" ]]; then
-            echo "[STEP] Found package page in '${cur_repo_name}' repository."
-            break
-        fi
-    done
+    if [[ -z "$pkg_html_s" ]]; then
+        echo "[WARN] page_data is empty. Skipping [PACKAGE_DESCRIPTOR] update."
+        return 0
+    fi
 
-    local raw_desc_text=""
-    if [[ -n "$pkg_html_data" && -f "$parser_script" ]]; then
+    # Extract description via external parser script (--desc)
+    local raw_desc_s=""
+    if [[ -f "$parser_script" ]]; then
         echo "[STEP] Extracting package description with ${parser_script} --desc..."
-        raw_desc_text="$(printf '%s\n' "$pkg_html_data" | python3 "$parser_script" --desc || true)"
-        echo "[STEP] Raw --desc output: '${raw_desc_text}'"
+        raw_desc_s="$(printf '%s\n' "$pkg_html_s" | python3 "$parser_script" --desc || true)"
+        echo "[STEP] Raw --desc output: '${raw_desc_s}'"
     else
-        echo "[WARN] Package HTML or parser script ('${parser_script}') unavailable."
+        echo "[WARN] Parser script ('${parser_script}') not found. Skipping [PACKAGE_DESCRIPTOR] update."
+        return 0
     fi
 
     # Normalize hyphens to spaces and capitalize the first character
     local spaced_desc_s
-    spaced_desc_s="$(printf '%s' "$raw_desc_text" | tr '-' ' ' | sed -E 's/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+    spaced_desc_s="$(printf '%s' "$raw_desc_s" | tr '-' ' ' | sed -E 's/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
     local desc_contents
     desc_contents="$(printf '%s' "$spaced_desc_s" | awk '{
         if (length($0) > 0) {
@@ -484,6 +477,37 @@ _verapol_repository_readme_pull() {
     return 0
 }
 
+_verapol_repository_readme_data() {
+    # Step 1: Load target environment variables with uniform 13-character variable names
+    echo "[STEP 1] Loading package name, architecture, and target URL..."
+    local pkg_name_vals="${PACKAG_NAMES:-}"
+    local arch_typs_val="${ARCHIE_MODEL:-x86_64}"
+    local target_organs="${TARGET_ORGAN:-}"
+    local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_vals}"
+    local pkg_page_urls="https://archlinux.org/packages/extra/${arch_typs_val}/${pkg_name_vals}/"
+    local raw_html_data=""
+    local pkg_desc_text=""
+
+    # Step 2: Validate required package name input
+    echo "[STEP 2] Validating PACKAG_NAMES..."
+    if [[ -z "$pkg_name_vals" ]]; then
+        echo "[ERROR] Missing PACKAG_NAMES."
+        return 1
+    fi
+
+    # Step 3: Fetch HTML page from Arch Linux packages site using curl
+    echo "[STEP 3] Fetching HTML from ${pkg_page_urls}..."
+    if command -v curl >/dev/null 2>&1; then
+        raw_html_data="$(curl -fsSL "$pkg_page_urls" || true)"
+    fi
+
+    # Step 4: Save HTML safely into page_data without spaces around '='
+    echo "[STEP 4] Exporting page_data..."
+    page_data="$raw_html_data"
+    export page_data
+
+    return 0
+}
 
 _verapol_repository_readme_push() {
 
@@ -555,8 +579,9 @@ _verapol_repository_readme_push() {
 verapol_repository_readme_proc() {
 
     _verapol_repository_readme_pull
-    _verapol_repository_readme_desc
+    _verapol_repository_readme_data
     _verapol_repository_readme_lead
+    _verapol_repository_readme_desc
     _verapol_repository_readme_docs
     _verapol_repository_readme_isue
     _verapol_repository_readme_talk
