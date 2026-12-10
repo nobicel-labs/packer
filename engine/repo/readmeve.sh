@@ -114,6 +114,7 @@ _verapol_repository_readme_desc() {
 
 
 _verapol_repository_readme_docs() {
+
     local organ_targets="${TARGET_ORGAN:-}"
     local package_names="${PACKAG_NAMES:-}"
     local github_tokens="${GITHUB_TOKEN:-}"
@@ -271,6 +272,8 @@ _verapol_repository_readme_feat() {
 
 
 _verapol_repository_readme_pack() {
+
+    local pkg_html_data="${page_data:-}"
     local package_names="${PACKAG_NAMES:-}"
     local archie_models="${ARCHIE_MODEL:-x86_64}"
     local parser_script="${PARSER_SCRIPT:-engine/help}/parsing-pkginfos.py"
@@ -286,20 +289,6 @@ _verapol_repository_readme_pack() {
         echo "[ERROR] Missing required environment variable: PACKAG_NAMES." >&2
         return 1
     fi
-
-    # Fetch Arch Linux package HTML page (try extra first, then core and multilib)
-    echo "[STEP] Fetching package info page for '${package_names}' (${archie_models})..."
-    local pkg_html_data=""
-    local pkg_repo_list=("extra" "core" "multilib")
-    local cur_repo_name
-    for cur_repo_name in "${pkg_repo_list[@]}"; do
-        local pkg_page_urls="https://archlinux.org/packages/${cur_repo_name}/${archie_models}/${package_names}/"
-        pkg_html_data="$(curl -fsSL "$pkg_page_urls" || true)"
-        if [[ -n "$pkg_html_data" ]]; then
-            echo "[STEP] Found package page in '${cur_repo_name}' repository."
-            break
-        fi
-    done
 
     if [[ -z "$pkg_html_data" ]]; then
         echo "[WARN] Failed to download HTML page for '${package_names}' across repositories."
