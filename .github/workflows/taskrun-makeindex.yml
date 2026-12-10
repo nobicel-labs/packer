@@ -54,10 +54,10 @@ jobs:
       - name: Run Repository Source Pipeline
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
           TARGET_ORGAN: ${{ inputs.distro_target || inputs.custom_target || github.repository_owner }}
-          AUTHOR_MAILS: ${{ inputs.custom_email || 'null@yuros.org' }}
-          AUTHOR_NAMES: ${{ inputs.custom_users || 'almuhdilkarim' }}
+          AUTHOR_MAILS: ${{ inputs.custom_email  || 'null@yuros.org' }}
+          AUTHOR_NAMES: ${{ inputs.custom_users  || 'almuhdilkarim' }}
           COMMIT_REPOS: ${{ inputs.commit_changes }}
           TARGET_REPOS: ${{ inputs.custom_source }}
           TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
