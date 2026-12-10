@@ -7,12 +7,12 @@ vim /etc/pacman.conf
 ```
 [corest]
 SigLevel = Required DatabaseOptional
-Server = https://packer.radova.org/hooker/$arch
+Server = https://packer.radova.org/pacbel/$arch
 Include = /etc/pacman.d/corest
 
 [auxile]
 SigLevel = Required DatabaseOptional
-Server = https://packer.radova.org/hooker/$arch
+Server = https://packer.radova.org/pacbel/$arch
 Include = /etc/pacman.d/auxile
 ```
 
