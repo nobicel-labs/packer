@@ -184,14 +184,6 @@ jobs:
           set -euo pipefail
           echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELASE_FORCE})"
 
-      - name: 4. Register package name to replist.txt
-        id: step_replist
-        if: ${{ steps.step_clone.outcome == 'success' && steps.step_readme.outcome == 'success' && steps.step_compile.outcome == 'success' }}
-        run: |
-          set -euo pipefail
-          source engine/repo/repository-repolist.sh
-          verapol_matrix_repository_replist
-
   dispatch-cooldown:
     needs:
       - prepare-matrix
