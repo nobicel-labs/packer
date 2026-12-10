@@ -143,24 +143,17 @@ verapol_source_repo_skip_run() {
 
     mkdir -p "$STATE_FOLDER"
 
-    if [[ ! "$limits_num_v" =~ ^[0-9]+$ ]]; then
-        limits_num_v=0
-    fi
-    if [[ ! "$checks_num_v" =~ ^[0-9]+$ ]]; then
-        checks_num_v=0
-    fi
-    if [[ ! "$runers_num_v" =~ ^[0-9]+$ || "$runers_num_v" -lt 1 ]]; then
-        runers_num_v=5
-    fi
+    [[ "$limits_num_v" =~ ^[0-9]+$ ]] || limits_num_v=0
+    [[ "$checks_num_v" =~ ^[0-9]+$ ]] || checks_num_v=1
+    [[ "$runers_num_v" =~ ^[0-9]+$ && "$runers_num_v" -ge 1 ]] || runers_num_v=5
 
     if [[ "$limits_num_v" -eq 0 ]]; then
         _verapol_write_out_line_data "skip_build" "false"
         return 0
     fi
 
-    # For BUILDS_FROMS=1, MATRIX_RUNER=5, LIMITS_TESTS=20:
-    # iter 1: 1, iter 2: 6, iter 3: 11, iter 4: 16, iter 5: 21, iter 6: 26 (> 20 -> stop at iter 6)
     if [[ "$checks_num_v" -gt "$limits_num_v" ]]; then
+        echo "::notice::Offset (${checks_num_v}) exceeded LIMITS_TESTS (${limits_num_v}); skipping matrix." >&2
         _verapol_write_out_line_data "skip_build" "true"
         _verapol_write_out_line_data "pack_build" "ready"
         _verapol_write_out_line_data "repo_build" "ready"
