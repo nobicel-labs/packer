@@ -52,6 +52,7 @@ _verapol_repository_creator_desc() {
     return 0
 }
 
+
 _verapol_repository_creator_rels() {
     # Step 1: Load variables with uniform 13-character names
     echo "[STEP 1] Loading variables..."
@@ -225,6 +226,7 @@ _verapol_repository_creator_subs() {
     local sub_repo_urls="${sub_base_urls}/${pkg_name_vals}.git"
     local sub_target_dr="builder/maker"
     local full_sub_path="${repo_dir_path}/${sub_target_dr}"
+    local git_mod_dir_p="${repo_dir_path}/.git/modules/${sub_target_dr}"
 
     # Step 2: Validate required inputs and local repository directory
     echo "[STEP 2] Validating PACKAG_NAMES and repository directory..."
@@ -235,20 +237,25 @@ _verapol_repository_creator_subs() {
 
     # Step 3: Check if package exists on Arch Linux GitLab packaging remote
     echo "[STEP 3] Checking remote existence at ${sub_repo_urls}..."
-    if ! git ls-remote --exit-code "$sub_repo_urls" HEAD >/dev/null 2>&1; then
-        echo "[WARN] Package '${pkg_name_vals}' not found at ${sub_repo_urls}. Skipping submodule."
+    if ! git ls-remote --exit-code "$sub_repo_urls" HEAD; then
+        echo "[WARN] Package '${pkg_name_vals}' unreachable or not found at ${sub_repo_urls}. Skipping submodule."
         return 0
     fi
 
-    # Step 4: Remove existing index entry/directory and register git submodule at builder/maker
-    echo "[STEP 4] Cleaning existing index/path and registering submodule at ${sub_target_dr}..."
+    # Step 4: Remove existing index entry, module cache, and directory before adding submodule
+    echo "[STEP 4] Cleaning existing index, module cache, and path at ${sub_target_dr}..."
     git -C "$repo_dir_path" rm -r -f --cached --ignore-unmatch "$sub_target_dr" >/dev/null 2>&1 || true
-    rm -rf "$full_sub_path"
+    rm -rf "$full_sub_path" "$git_mod_dir_p"
     mkdir -p "$(dirname "$full_sub_path")"
 
-    git -C "$repo_dir_path" submodule add --force "$sub_repo_urls" "$sub_target_dr"
-    echo "[INFO] Submodule added to ${full_sub_path}."
+    # Step 5: Register git submodule at builder/maker and verify status
+    echo "[STEP 5] Registering submodule ${sub_repo_urls} at ${sub_target_dr}..."
+    if ! git -C "$repo_dir_path" submodule add --force "$sub_repo_urls" "$sub_target_dr"; then
+        echo "[ERROR] Failed to register submodule ${sub_repo_urls} at ${sub_target_dr}."
+        return 1
+    fi
 
+    echo "[INFO] Submodule added to ${full_sub_path}."
     return 0
 }
 
