@@ -217,7 +217,7 @@ jobs:
       TELE_BOTPOOL: ${{ secrets.PACK_TOPIC }}
       FLOW_RUNNERS: "taksrun-repomaker.yml"
     steps:
-      - name: Dispatch taskrun-coolreposi.yml
+      - name: Dispatch Cooldown
         run: |
           set -euo pipefail
           next_counts=$((BUILDS_FROMS + MATRIX_RUNER))
@@ -231,10 +231,10 @@ jobs:
             "$CUSTOM_REPOS" \
             "$POSTUR_REPOS")
 
-          gh workflow run taskrun-coolreposi.yml \
-            --repo "${GITHUB_REPOSITORY}" \
-            -f workflow_file="${FLOW_RUNNERS##*/}" \
+          gh workflow run taskrun-repocooler.yml \
             -f wait_minutes="1" \
             -f ref="${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
             -f inputs_json="$PAYLOAD_JSON" \
+            -f workflow_file="${FLOW_RUNNERS##*/}" \
             -f queue_group="${TARGET_ORGAN}-${PACKAG_GROUP}"

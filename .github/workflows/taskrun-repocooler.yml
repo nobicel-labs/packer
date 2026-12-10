@@ -1,4 +1,4 @@
-name: Workflow Runers Cooldown
+name: Repository Cooldown Time
 
 on:
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
           ght_token_x: ${{ secrets.CORE_TOKEN }}
           github_repo: ${{ github.repository }}
           github_refn: ${{ github.ref_name }}
-          target_file: ${{ inputs.workflow_file || 'taksrun-repomaker.yml' }}
+          target_file: ${{ inputs.workflow_file || 'taskrun-repomaker.yml' }}
           wait_minute: ${{ inputs.wait_minutes || '5' }}
           target_refx: ${{ inputs.ref }}
           inputs_json: ${{ inputs.inputs_json }}
