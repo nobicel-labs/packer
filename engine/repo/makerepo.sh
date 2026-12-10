@@ -11,7 +11,7 @@ _verapol_repository_creator_desc() {
     local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
     local github_tkn_id="${GITHUB_TOKEN:-}"
     local raw_page_html="${page_data:-}"
-    local py_script_loc="${PY_PARSER_DIR:-engine/repo}/parsed-archpac.py"
+    local py_script_loc="${PY_PARSER_DIR:-engine/help}/parsed-archpac.py"
     local pkg_desc_text=""
 
     # Step 2: Validate page_data, target repository, and parser script
@@ -93,7 +93,7 @@ _verapol_repository_creator_tags() {
     local target_organs="${TARGET_ORGAN:-}"
     local full_repo_str="${repo_name:-${target_organs}/${pkg_name_vals}}"
     local raw_page_html="${page_data:-}"
-    local py_parse_path="${SCRIPT_DIR:-engine/repo}/parse_archpage.py"
+    local py_parse_path="${SCRIPT_DIR:-engine/help}/parse_archpage.py"
     local data_tags_val=""
     local raw_tag_items=""
     local clean_tag_str=""
