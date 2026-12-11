@@ -263,36 +263,6 @@ _verapol_repository_readme_talk() {
 }
 
 
-_verapol_repository_readme_feat() {
-
-    echo "[STEP - GENERATE IMAGE] Validating staging README file and PACKAG_NAMES..."
-    local package_names="${PACKAG_NAMES:-}"
-    local html_source="${3:-}"
-    local helper_script="${PARSER_SCRIPT:-engine/help}/homes-findimage.py"
-
-    if [[ -z "$package_names" || -z "$readme_stages" || ! -f "$readme_stages" ]]; then
-        echo "[ERROR] Missing PACKAG_NAMES or staging README file: ${readme_stages}" >&2
-        return 1
-    fi
-
-    local -a cmd=(
-        python3 -u "$helper_script"
-        --pkg "$package_names"
-        --target "$readme_stages"
-        --max 1
-    )
-
-    if [[ -n "$html_source" && -f "$html_source" ]]; then
-        "${cmd[@]}" < "$html_source" || return 1
-    elif [[ -n "${page_data:-}" ]]; then
-        printf '%s\n' "$page_data" | "${cmd[@]}" || return 1
-    else
-        "${cmd[@]}" < /dev/null || return 1
-    fi
-
-    return 0
-}
-
 _verapol_repository_readme_pack() {
 
     local pkg_html_data="${page_data:-}"
@@ -640,7 +610,6 @@ verapol_repository_readme_proc() {
     _verapol_repository_readme_docs &&
     _verapol_repository_readme_isue &&
     _verapol_repository_readme_talk &&
-    _verapol_repository_readme_feat &&
     _verapol_repository_readme_pack &&
     _verapol_repository_readme_deps &&
     _verapol_repository_readme_push
