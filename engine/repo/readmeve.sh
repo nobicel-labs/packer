@@ -264,12 +264,34 @@ _verapol_repository_readme_talk() {
 
 
 _verapol_repository_readme_feat() {
-     # gunakan help/homes-findimage.py
-    # cari image untuk feature image
-    # ganti link [PACKAGE_SCREENSHOTS] dengan image yang cocok
+    local pkg_name="${1:-}"
+    local readme_file="${2:-}"
+    local html_source="${3:-}"
+    local app_screenshot="${4:-}"
+    local helper_script="help/homes-findimage.py"
+
+    [[ -z "$pkg_name" || -z "$readme_file" || ! -f "$readme_file" ]] && return 1
+    [[ ! -f "$helper_script" ]] && return 1
+
+    local -a cmd=(
+        python3 "$helper_script"
+        --pkg "$pkg_name"
+        --target "$readme_file"
+        --max 1
+    )
+
+    if [[ -n "$app_screenshot" ]]; then
+        cmd+=(--screenshot "$app_screenshot")
+    fi
+
+    if [[ -n "$html_source" && -f "$html_source" ]]; then
+        "${cmd[@]}" < "$html_source" || return 1
+    else
+        "${cmd[@]}" || return 1
+    fi
+
     return 0
 }
-
 
 _verapol_repository_readme_pack() {
 

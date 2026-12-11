@@ -17,7 +17,7 @@ _IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif")
 _PLACEHOLDER_RE = re.compile(
     r"\[\!\[[^\]]*PACKAGE_SCREEN(?:SHOTS|HSOOTS)[^\]]*\]\([^)]*\)\]\([^)]*\)"
 )
-_FALLBACK_LINK_RE = re.compile(r"\[\]\(/assets/image/readme\.webp\)")
+_FALLBACK_LINK_RE = re.compile(r"\[image\]\(/assets/image/readme\.webp\)")
 _REJECT_WORDS = {
     "avatar",
     "icon",
@@ -362,6 +362,7 @@ def resolve_online_screenshots(
     ratio_tolerance: float = 0.15,
     max_results: int = 3,
     cache_path: Path | None = None,
+    app_screenshot: str = "",
 ) -> tuple[list[str], bool]:
     pkg_key = pkg_name.strip().lower()
     cache = _load_cache(cache_path)
@@ -371,7 +372,12 @@ def resolve_online_screenshots(
         return cache[cache_key][:max_results], True
 
     upstream_urls = _extract_upstream_urls(pkg_name, raw_html)
-    candidates = _collect_github_candidates(pkg_name, upstream_urls)
+    candidates: list[str] = []
+    if app_screenshot and app_screenshot.strip():
+        candidates.append(app_screenshot.strip())
+    for c in _collect_github_candidates(pkg_name, upstream_urls):
+        if c not in candidates:
+            candidates.append(c)
 
     ranked = sorted(
         candidates,
@@ -382,7 +388,7 @@ def resolve_online_screenshots(
     verified: list[str] = []
     checked = 0
     for cand_url in ranked:
-        if _score_candidate(cand_url, pkg_name, upstream_urls) < 15:
+        if cand_url != app_screenshot.strip() and _score_candidate(cand_url, pkg_name, upstream_urls) < 15:
             continue
         checked += 1
         if checked > 15:
@@ -448,6 +454,13 @@ def _build_parser() -> argparse.ArgumentParser:
         default=0.15,
         help="Allowed relative deviation from target aspect ratio (default: 0.15 = 15%%)",
     )
+    parser.add_argument(
+        "--screenshot",
+        "--app-screenshot",
+        dest="app_screenshot",
+        default="",
+        help="Optional application screenshot URL to prioritize",
+    )
     parser.add_argument("--max", type=int, default=3, help="Maximum screenshots to include")
     parser.add_argument("--cache", help="Optional JSON cache file path")
     return parser
@@ -470,6 +483,7 @@ def main() -> int:
         ratio_tolerance=max(0.0, args.ratio_tolerance),
         max_results=max(1, args.max),
         cache_path=cache_p,
+        app_screenshot=args.app_screenshot,
     )
     markdown_block = build_screenshots_markdown(args.pkg, urls)
 
