@@ -14,10 +14,7 @@ import urllib.request
 
 _USER_AGENT = "verapol-findimage/1.0 (+https://repo.radova.org)"
 _IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif")
-_PLACEHOLDER_RE = re.compile(
-    r"\[\!\[[^\]]*PACKAGE_SCREEN(?:SHOTS|HSOOTS)[^\]]*\]\([^)]*\)\]\([^)]*\)"
-)
-_FALLBACK_LINK_RE = re.compile(r"\!\[image\]\(/assets/image/readme\.webp\)")
+_FALLBACK_LINK_RE = re.compile(r"!\[image\]\(/assets/image/readme\.webp\)")
 _REJECT_WORDS = {
     "avatar",
     "icon",
@@ -419,8 +416,6 @@ def build_screenshots_markdown(pkg_name: str, urls: list[str]) -> str:
 
 
 def _replace_markdown_targets(content: str, markdown_block: str, found_online: bool) -> str:
-    if _PLACEHOLDER_RE.search(content):
-        return _PLACEHOLDER_RE.sub(lambda _: markdown_block, content)
     if found_online and _FALLBACK_LINK_RE.search(content):
         return _FALLBACK_LINK_RE.sub(lambda _: markdown_block, content)
     return content
