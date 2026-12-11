@@ -166,10 +166,10 @@ _verapol_repository_readme_docs() {
     # Replace URL inside [![Documentation](...)](https://[organization_domain]/[package-name]) while keeping badge label/image intact
     echo "[STEP] Updating [![Documentation](...)] link target in ${readme_stages}..."
     local updated_tmp_s="${readme_stages}.tmp"
-    if grep -qE '\[\!\[Documentation\]\([^)]*\)\]\([^)]*\)' "$readme_stages"; then
-        sed -E "s|(\[\!\[Documentation\]\([^)]*\)\]\()[^)]*(\))|\1${docs_page_url}\2|g" "$readme_stages" > "$updated_tmp_s"
-    elif grep -q '\[Documentation\]' "$readme_stages"; then
-        sed -E "s|(\[\!\[Documentation\]\([^)]*\)\]\()\[Documentation\](\))|\1${docs_page_url}\2|g; s|\[Documentation\]|${docs_page_url}|g" "$readme_stages" > "$updated_tmp_s"
+    if grep -qE '\[\!\[Guides\]\([^)]*\)\]\([^)]*\)' "$readme_stages"; then
+        sed -E "s|(\[\!\[Guides\]\([^)]*\)\]\()[^)]*(\))|\1${docs_page_url}\2|g" "$readme_stages" > "$updated_tmp_s"
+    elif grep -q '\[Guides\]' "$readme_stages"; then
+        sed -E "s|(\[\!\[Guides\]\([^)]*\)\]\()\[Guides\](\))|\1${docs_page_url}\2|g; s|\[Guides\]|${docs_page_url}|g" "$readme_stages" > "$updated_tmp_s"
     else
         {
             cat "$readme_stages"
