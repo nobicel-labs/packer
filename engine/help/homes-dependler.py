@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Al Muhdil Karim <null@yuros.org>
-# Parse Arch Linux package dependencies and build Markdown table
+# Parse Arch Linux package page dependencies and build Markdown table
 
 import argparse
 import html
