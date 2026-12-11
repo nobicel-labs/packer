@@ -1,0 +1,77 @@
+name: Bulkers Repository Delete
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro_target:
+        description: "Distro List"
+        required: false
+        default: "radova-packs"
+        type: choice
+        options:
+          - "radova-packs"
+          - "ravens-packs"
+      target_repost:
+        description: "Target Repo"
+        required: false
+        default: ""
+        type: string
+      matrix_runers:
+        description: "Matrix Runner"
+        required: false
+        default: "1"
+        type: string
+      limit_testing:
+        description: "Testing Limit"
+        required: false
+        default: "1"
+        type: string
+      cooler_timer:
+        description: "Cooldown Time"
+        required: false
+        default: "1"
+        type: string
+      custom_users:
+        description: "Author Name"
+        required: false
+        default: ""
+        type: string
+      custom_email:
+        description: "Author Mail"
+        required: false
+        default: ""
+        type: string
+      custom_target:
+        description: "Organization"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: bulker-${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}-${{ inputs.package_group || 'based' }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-matrix:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.REPO_TOKEN   || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      TARGET_ORGAN: ${{ inputs.custom_target || inputs.distro_target || github.repository_owner }}
+      CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
+      CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
+      TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
+      TELE_BOTCHAT: ${{ secrets.TEAM_CHATS }}
+      TELE_BOTPOOL: ${{ secrets.TEAM_TOPIC }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Delete Repository
+        id: prebuild_pool
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::Failed at line ${BASH_LINENO[0]}: ${BASH_COMMAND}"' ERR

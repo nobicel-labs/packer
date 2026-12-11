@@ -64,7 +64,7 @@ on:
         default: ""
         type: string
       cooler_timer:
-        description: "Cooldown Minutes"
+        description: "Cooldown Time"
         required: false
         default: "1"
         type: string
