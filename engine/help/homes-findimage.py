@@ -17,7 +17,7 @@ _IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif")
 _PLACEHOLDER_RE = re.compile(
     r"\[\!\[[^\]]*PACKAGE_SCREEN(?:SHOTS|HSOOTS)[^\]]*\]\([^)]*\)\]\([^)]*\)"
 )
-_FALLBACK_LINK_RE = re.compile(r"\[image\]\(/assets/image/readme\.webp\)")
+_FALLBACK_LINK_RE = re.compile(r"\!\[image\]\(/assets/image/readme\.webp\)")
 _REJECT_WORDS = {
     "avatar",
     "icon",
