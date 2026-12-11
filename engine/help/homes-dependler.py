@@ -193,13 +193,30 @@ def build_markdown_table(raw_html: str) -> str:
     return "\n".join([header_row, sep_row, *body_rows])
 
 
+def _replace_deps_placeholder(readme_text: str, table_md: str) -> tuple[str, bool]:
+    if "[DEPS_TABLE]" in readme_text:
+        return readme_text.replace("[DEPS_TABLE]", table_md), True
+
+    block_pattern = re.compile(
+        r"(?ms)^\|[^\n]*Dependencies[^\n]*\|[ \t]*\r?\n\|[-| :\t]+\|[ \t]*\r?\n\|[^\n]*\[DEPS_DATA\][^\n]*\|"
+    )
+    if block_pattern.search(readme_text):
+        return block_pattern.sub(lambda _: table_md, readme_text, count=1), True
+
+    row_pattern = re.compile(r"(?m)^\|[^\n]*\[DEPS_DATA\][^\n]*\|")
+    if row_pattern.search(readme_text):
+        return row_pattern.sub(lambda _: table_md, readme_text, count=1), True
+
+    return readme_text, False
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Build Arch Linux dependency Markdown table from HTML stdin."
     )
     parser.add_argument(
         "--target",
-        help="Optional README file path to replace [DEPS_TABLE] placeholder directly",
+        help="Optional README file path to replace dependency table/placeholder directly",
     )
     return parser
 
@@ -213,9 +230,11 @@ def main() -> int:
     if args.target:
         with open(args.target, "r", encoding="utf-8") as fh:
             readme_text = fh.read()
-        readme_text = readme_text.replace("[DEPS_TABLE]", table_md)
+        updated_text, replaced = _replace_deps_placeholder(readme_text, table_md)
+        if not replaced:
+            print(f"[WARN] Placeholder not found in {args.target}", file=sys.stderr)
         with open(args.target, "w", encoding="utf-8") as fh:
-            fh.write(readme_text)
+            fh.write(updated_text)
     else:
         print(table_md)
 
