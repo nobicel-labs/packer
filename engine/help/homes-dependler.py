@@ -12,6 +12,7 @@ _VOID_TAGS = {
     "input", "link", "meta", "param", "source", "track", "wbr",
 }
 
+
 _SECTION_ALIASES = {
     "dependencies": "dependencies",
     "depends": "dependencies",
