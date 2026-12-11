@@ -272,14 +272,14 @@ _verapol_repository_readme_feat() {
     local app_screenshot="${4:-}"
     local helper_script="${PARSER_SCRIPT:-engine/help}/homes-findimage.py"
 
-    if [[ -z "$pkg_name" || -z "$readme_file" || ! -f "$readme_file" ]]; then
+    if [[ -z "$package_names" || -z "$readme_file" || ! -f "$readme_file" ]]; then
         echo "[ERROR] Missing PACKAG_NAMES or staging README file: ${readme_file}" >&2
         return 1
     fi
 
     local -a cmd=(
         python3 -u "$helper_script"
-        --pkg "$pkg_name"
+        --pkg "$package_names"
         --target "$readme_file"
         --max 1
     )
