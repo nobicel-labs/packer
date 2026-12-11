@@ -244,6 +244,97 @@ def _collect_github_candidates(pkg_name: str, upstream_urls: list[str]) -> list[
     return candidates
 
 
+def _collect_bing_candidates(pkg_name: str, upstream_urls: list[str]) -> list[str]:
+    if not pkg_name:
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    query = urllib.parse.quote(f"{pkg_name} screenshot OR preview")
+    url = f"https://www.bing.com/images/search?q={query}&first=1"
+    try:
+        page = _http_get_text(url, timeout=7.0)
+        for m in re.finditer(r"murl&quot;:&quot;(https?://[^&]+)&quot;", page):
+            raw_u = html.unescape(m.group(1) or "").strip()
+            if raw_u and raw_u not in seen:
+                seen.add(raw_u)
+                found.append(raw_u)
+        for m in re.findall(
+            r"https?://[^\s)\"\'<>;]+\.(?:png|jpg|jpeg|webp|gif|avif)",
+            html.unescape(page),
+            flags=re.IGNORECASE,
+        ):
+            if m not in seen:
+                seen.add(m)
+                found.append(m)
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+        pass
+    return found
+
+
+def _collect_archive_candidates(pkg_name: str, upstream_urls: list[str]) -> list[str]:
+    if not pkg_name:
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    q_parts = [f"({pkg_name})"]
+    for up in upstream_urls[:2]:
+        host = urllib.parse.urlparse(up).netloc
+        if host:
+            q_parts.append(f"\"{host}\"")
+    query = urllib.parse.quote(" ".join(q_parts))
+    api_url = (
+        f"https://archive.org/advancedsearch.php?q={query}"
+        "&fl[]=identifier&rows=5&output=json"
+    )
+    try:
+        payload = json.loads(_http_get_text(api_url, timeout=7.0))
+        docs = ((payload.get("response") or {}).get("docs") or [])
+        for doc in docs[:5]:
+            ident = str(doc.get("identifier") or "").strip()
+            if not ident:
+                continue
+            meta_url = f"https://archive.org/metadata/{urllib.parse.quote(ident)}/files"
+            meta = json.loads(_http_get_text(meta_url, timeout=6.0))
+            for f_item in (meta.get("result") or []):
+                fname = str(f_item.get("name") or "")
+                low_f = fname.lower()
+                if any(low_f.endswith(ext) for ext in _IMAGE_EXTS) and any(
+                    k in low_f for k in _IMAGE_KEYWORDS
+                ):
+                    raw_u = f"https://archive.org/download/{urllib.parse.quote(ident)}/{urllib.parse.quote(fname)}"
+                    if raw_u not in seen:
+                        seen.add(raw_u)
+                        found.append(raw_u)
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+        pass
+    return found
+
+
+def _collect_google_candidates(pkg_name: str, upstream_urls: list[str]) -> list[str]:
+    if not pkg_name:
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    query = urllib.parse.quote(f"{pkg_name} screenshot preview")
+    url = f"https://www.google.com/search?q={query}&tbm=isch&hl=en"
+    try:
+        page = _http_get_text(url, timeout=7.0)
+        unescaped = html.unescape(page)
+        for m in re.findall(
+            r"https?://[^\s)\"\'<>;]+\.(?:png|jpg|jpeg|webp|gif|avif)",
+            unescaped,
+            flags=re.IGNORECASE,
+        ):
+            if "gstatic.com/images" in m:
+                continue
+            if m not in seen:
+                seen.add(m)
+                found.append(m)
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+        pass
+    return found
+
+
 def _score_candidate(url: str, pkg_name: str, upstream_urls: list[str]) -> int:
     low_u = url.lower()
     parsed = urllib.parse.urlparse(low_u)
@@ -399,6 +490,34 @@ def resolve_online_screenshots(
             verified.append(cand_url)
             if len(verified) >= max_results:
                 break
+
+    if not verified:
+        fallback_cands: list[str] = []
+        for fn in (_collect_bing_candidates, _collect_archive_candidates, _collect_google_candidates):
+            for c in fn(pkg_name, upstream_urls):
+                if c not in fallback_cands:
+                    fallback_cands.append(c)
+        ranked_fb = sorted(
+            fallback_cands,
+            key=lambda u: _score_candidate(u, pkg_name, upstream_urls),
+            reverse=True,
+        )
+        fb_checked = 0
+        for cand_url in ranked_fb:
+            if _score_candidate(cand_url, pkg_name, upstream_urls) < 0:
+                continue
+            fb_checked += 1
+            if fb_checked > 15:
+                break
+            if _verify_image_url(
+                cand_url,
+                min_width=min_width,
+                target_ratio=target_ratio,
+                ratio_tolerance=ratio_tolerance,
+            ):
+                verified.append(cand_url)
+                if len(verified) >= max_results:
+                    break
 
     if verified:
         cache[cache_key] = verified
