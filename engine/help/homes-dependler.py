@@ -16,12 +16,16 @@ _SECTION_ALIASES = {
     "dependencies": "dependencies",
     "depends": "dependencies",
     "runtime dependencies": "dependencies",
+    "main": "dependencies",
     "make dependencies": "make dependencies",
     "makedepends": "make dependencies",
+    "make": "make dependencies",
     "optional dependencies": "optional dependencies",
     "optdepends": "optional dependencies",
+    "optional": "optional dependencies",
     "check dependencies": "check dependencies",
     "checkdepends": "check dependencies",
+    "check": "check dependencies",
 }
 
 
@@ -194,11 +198,11 @@ def build_markdown_table(raw_html: str) -> str:
 
     columns = [deps, make, opts, check, reqs]
     headers = [
-        "Dependencies",
-        "Make Dependencies",
-        "Optional Dependencies",
-        "Check Dependencies",
-        "Required By",
+        "Main",
+        "Make",
+        "Optional",
+        "Check",
+        "Required",
     ]
 
     widths = [
@@ -226,7 +230,7 @@ def _replace_deps_placeholder(readme_text: str, table_md: str) -> tuple[str, boo
         return readme_text.replace("[DEPS_TABLE]", table_md), True
 
     block_pattern = re.compile(
-        r"(?ms)^\|[^\n]*Dependencies[^\n]*\|[ \t]*\r?\n\|[-| :\t]+\|[ \t]*\r?\n\|[^\n]*\[DEPS_DATA\][^\n]*\|"
+        r"(?ms)^\|[^\n]*(?:Dependencies|Main)[^\n]*\|[ \t]*\r?\n\|[-| :\t]+\|[ \t]*\r?\n\|[^\n]*\[DEPS_DATA\][^\n]*\|"
     )
     if block_pattern.search(readme_text):
         return block_pattern.sub(lambda _: table_md, readme_text, count=1), True
