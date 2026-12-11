@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Al Muhdil Karim <null@yuros.org>
-# Parse Arch Linux package dependencies and reverse dependencies from HTML
+# Parse Arch Linux package dependencies and build Markdown table
 
 import argparse
 import html
@@ -12,12 +12,16 @@ _VOID_TAGS = {
     "input", "link", "meta", "param", "source", "track", "wbr",
 }
 
-_LABEL_ALIASES = {
-    "dependencies": {"dependencies", "depends", "runtime dependencies"},
-    "make dependencies": {"make dependencies", "makedepends"},
-    "optional dependencies": {"optional dependencies", "optdepends"},
-    "check dependencies": {"check dependencies", "checkdepends"},
-    "required by": {"required by", "required by (package groups)", "required by (packages)"},
+_SECTION_ALIASES = {
+    "dependencies": "dependencies",
+    "depends": "dependencies",
+    "runtime dependencies": "dependencies",
+    "make dependencies": "make dependencies",
+    "makedepends": "make dependencies",
+    "optional dependencies": "optional dependencies",
+    "optdepends": "optional dependencies",
+    "check dependencies": "check dependencies",
+    "checkdepends": "check dependencies",
 }
 
 
@@ -32,7 +36,6 @@ def _clean_pkg_name(raw_text: str) -> str:
 
 
 def _slice_block_by_id(raw_html: str, block_id: str) -> str:
-    # Cocokkan elemen apa pun (ul, div, section, dll.) yang memiliki id="pkgdepslist" atau id="pkgreqs"
     pat = re.compile(
         rf"""<([a-zA-Z0-9:-]+)\b[^>]*\bid=["']{re.escape(block_id)}["'][^>]*>""",
         re.IGNORECASE,
@@ -63,12 +66,11 @@ def _slice_block_by_id(raw_html: str, block_id: str) -> str:
     return raw_html[pos : pos + 200000]
 
 
-def _extract_from_li_list(chunk_html: str) -> list[str]:
+def _extract_li_packages(chunk_html: str) -> list[str]:
     items: list[str] = []
     seen: set[str] = set()
 
     for li_inner in re.findall(r"(?is)<li\b[^>]*>(.*?)</li>", chunk_html):
-        # Ambil nama paket dari tag <a ...> di dalam <li>
         anchors = re.findall(r"(?is)<a\b[^>]*>(.*?)</a>", li_inner)
         if anchors:
             for a_inner in anchors:
@@ -78,9 +80,7 @@ def _extract_from_li_list(chunk_html: str) -> list[str]:
                     seen.add(name)
                     items.append(name)
         else:
-            # Jika tidak ada <a>, ambil teks sebelum operator versi (=, >=, dll.)
             plain = re.sub(r"(?is)<[^>]+>", " ", html.unescape(li_inner))
-            plain = re.sub(r"\s+", " ", plain).strip()
             name = _clean_pkg_name(plain)
             if name and name not in seen:
                 seen.add(name)
@@ -89,15 +89,17 @@ def _extract_from_li_list(chunk_html: str) -> list[str]:
     return items
 
 
-def extract_section_items(raw_html: str, block_id: str, label_key: str) -> list[str]:
-    if not raw_html.strip():
-        return []
+def parse_pkgdeps_sections(raw_html: str) -> dict[str, list[str]]:
+    result: dict[str, list[str]] = {
+        "dependencies": [],
+        "make dependencies": [],
+        "optional dependencies": [],
+        "check dependencies": [],
+    }
 
-    block_html = _slice_block_by_id(raw_html, block_id)
+    block_html = _slice_block_by_id(raw_html, "pkgdepslist")
     if not block_html:
-        return []
-
-    aliases = _LABEL_ALIASES.get(label_key, {label_key})
+        return result
 
     marker_re = re.compile(
         r"(?is)(<(?:h[1-6]|dt|summary|p|div|span|strong|b|li)\b[^>]*>.*?</(?:h[1-6]|dt|summary|p|div|span|strong|b|li)>)",
@@ -105,8 +107,9 @@ def extract_section_items(raw_html: str, block_id: str, label_key: str) -> list[
     )
 
     parts = marker_re.split(block_html)
-    active = False
-    collected: list[str] = []
+    current_key: str | None = None
+    buffers: dict[str, list[str]] = {k: [] for k in result}
+    found_any_header = False
 
     for part in parts:
         stripped = part.strip()
@@ -117,57 +120,87 @@ def extract_section_items(raw_html: str, block_id: str, label_key: str) -> list[
         norm_text = re.sub(r"\s+", " ", plain_text).strip().lower()
         norm_no_count = re.sub(r"\s*\([^)]*\)\s*$", "", norm_text).rstrip(":").strip()
 
-        # Deteksi baris/elemen header section (misal "Dependencies (5):", "Make Dependencies:", dll.)
-        is_section_header = False
-        if re.match(r"^<(?:h[1-6]|dt|summary)\b", stripped, re.IGNORECASE):
-            is_section_header = True
-        elif re.match(r"^<(?:p|div|span|strong|b)\b", stripped, re.IGNORECASE):
-            if "<a " not in stripped.lower() and "<ul" not in stripped.lower() and len(norm_no_count) <= 45:
-                is_section_header = True
-        elif re.match(r"^<li\b", stripped, re.IGNORECASE):
-            # Jika <li> bukan item paket (tidak ada '=' / versi dan teksnya cocok dengan nama section)
-            if "<a " not in stripped.lower() and "=" not in norm_text and len(norm_no_count) <= 45:
-                is_section_header = True
+        is_header_tag = bool(
+            re.match(r"^<(?:h[1-6]|dt|summary)\b", stripped, re.IGNORECASE)
+            or (
+                re.match(r"^<(?:p|div|span|strong|b|li)\b", stripped, re.IGNORECASE)
+                and "<a " not in stripped.lower()
+                and "=" not in norm_text
+                and len(norm_no_count) <= 45
+            )
+        )
 
-        if is_section_header and norm_no_count:
-            if norm_no_count in aliases or any(norm_no_count.startswith(a + " ") for a in aliases):
-                active = True
-                collected = []
-                continue
-            if active and any(
-                norm_no_count.startswith(prefix)
-                for prefix in (
-                    "dependencies",
-                    "make dependencies",
-                    "optional dependencies",
-                    "check dependencies",
-                    "required by",
-                    "sources",
-                    "package contents",
-                )
-            ):
-                break
+        if is_header_tag and norm_no_count in _SECTION_ALIASES:
+            current_key = _SECTION_ALIASES[norm_no_count]
+            found_any_header = True
+            continue
 
-        if active:
-            collected.append(part)
+        if current_key is not None:
+            buffers[current_key].append(part)
 
-    # Jika di dalam blok tidak ada sub-heading terpisah (misal #pkgreqs atau #pkgdepslist langsung berisi <li>)
-    if not collected:
-        collected = [block_html]
+    if not found_any_header:
+        result["dependencies"] = _extract_li_packages(block_html)
+        return result
 
-    return _extract_from_li_list("".join(collected))
+    for key, chunks in buffers.items():
+        if chunks:
+            result[key] = _extract_li_packages("".join(chunks))
+
+    return result
+
+
+def parse_pkgreqs(raw_html: str) -> list[str]:
+    block_html = _slice_block_by_id(raw_html, "pkgreqslist")
+    if not block_html:
+        return []
+    return _extract_li_packages(block_html)
+
+
+def build_markdown_table(raw_html: str) -> str:
+    sections = parse_pkgdeps_sections(raw_html)
+    deps = sections["dependencies"] or ["None"]
+    make = sections["make dependencies"] or ["None"]
+    opts = sections["optional dependencies"] or ["None"]
+    check = sections["check dependencies"] or ["None"]
+    reqs = parse_pkgreqs(raw_html) or ["None"]
+
+    columns = [deps, make, opts, check, reqs]
+    headers = [
+        "Dependencies",
+        "Make Dependencies",
+        "Optional Dependencies",
+        "Check Dependencies",
+        "Required By",
+    ]
+
+    widths = [
+        max(len(headers[i]), max(len(item) for item in columns[i]))
+        for i in range(5)
+    ]
+
+    header_row = "| " + " | ".join(f"{headers[i]:<{widths[i]}}" for i in range(5)) + " |"
+    sep_row = "|" + "|".join("-" * (widths[i] + 2) for i in range(5)) + "|"
+
+    max_rows = max(len(col) for col in columns)
+    body_rows: list[str] = []
+    for r_idx in range(max_rows):
+        cells = []
+        for c_idx in range(5):
+            val = columns[c_idx][r_idx] if r_idx < len(columns[c_idx]) else ""
+            cells.append(f"{val:<{widths[c_idx]}}")
+        body_rows.append("| " + " | ".join(cells) + " |")
+
+    return "\n".join([header_row, sep_row, *body_rows])
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Extract Arch Linux package dependency sections from HTML stdin."
+        description="Build Arch Linux dependency Markdown table from HTML stdin."
     )
-    group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--deps", action="store_true", help="Extract Dependencies")
-    group.add_argument("--make", action="store_true", help="Extract Make Dependencies")
-    group.add_argument("--opts", action="store_true", help="Extract Optional Dependencies")
-    group.add_argument("--check", action="store_true", help="Extract Check Dependencies")
-    group.add_argument("--reqs", action="store_true", help="Extract Required By")
+    parser.add_argument(
+        "--target",
+        help="Optional README file path to replace [DEPS_TABLE] placeholder directly",
+    )
     return parser
 
 
@@ -175,20 +208,17 @@ def main() -> int:
     parser = _build_parser()
     args = parser.parse_args()
     raw_html = sys.stdin.read()
+    table_md = build_markdown_table(raw_html)
 
-    if args.deps:
-        block_id, label_key = "pkgdepslist", "dependencies"
-    elif args.make:
-        block_id, label_key = "pkgdepslist", "make dependencies"
-    elif args.opts:
-        block_id, label_key = "pkgdepslist", "optional dependencies"
-    elif args.check:
-        block_id, label_key = "pkgdepslist", "check dependencies"
+    if args.target:
+        with open(args.target, "r", encoding="utf-8") as fh:
+            readme_text = fh.read()
+        readme_text = readme_text.replace("[DEPS_TABLE]", table_md)
+        with open(args.target, "w", encoding="utf-8") as fh:
+            fh.write(readme_text)
     else:
-        block_id, label_key = "pkgreqs", "required by"
+        print(table_md)
 
-    items = extract_section_items(raw_html, block_id, label_key)
-    print(", ".join(items))
     return 0
 
 

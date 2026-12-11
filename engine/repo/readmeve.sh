@@ -412,63 +412,43 @@ _verapol_repository_readme_pack() {
 
 
 _verapol_repository_readme_deps() {
+    local stage_file_p="${readme_stages:-}"
+    local raw_page_ht="${page_data:-}"
+    local deps_script_p="${DEPS_SCRIPT_P:-}"
 
-    local package_names="${PACKAG_NAMES:-}"
-    local raw_page_html="${page_data:-}"
-    local deps_py_paths="${PARSER_SCRIPT:-engine/help}/homes-dependler.py"
+    if [[ -z "$deps_script_p" ]]; then
+        local base_dir_path
+        base_dir_path="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        if [[ -f "${base_dir_path}/help/homes-dependler.py" ]]; then
+            deps_script_p="${base_dir_path}/help/homes-dependler.py"
+        elif [[ -f "engine/help/homes-dependler.py" ]]; then
+            deps_script_p="engine/help/homes-dependler.py"
+        else
+            deps_script_p="help/homes-dependler.py"
+        fi
+    fi
 
-    # Validate required staging file and package identifier
-    echo "[STEP] Validating staging README file and PACKAG_NAMES..."
-    if [[ -z "${readme_stages:-}" || ! -f "${readme_stages:-}" ]]; then
-        echo "[ERROR] Staging README file is not available: ${readme_stages:-}" >&2
+    echo "[STEP] Validating staging README file and dependency parser..."
+    if [[ -z "$stage_file_p" || ! -f "$stage_file_p" ]]; then
+        echo "[ERROR] Staging README file is not available: ${stage_file_p}" >&2
         return 1
     fi
 
-    if [[ -z "$package_names" ]]; then
-        echo "[ERROR] Missing required environment variable: PACKAG_NAMES." >&2
+    if [[ ! -f "$deps_script_p" ]]; then
+        echo "[ERROR] Dependency parser script not found: ${deps_script_p}" >&2
         return 1
     fi
 
-    local deps_list_v=""
-    local make_list_v=""
-    local opts_list_v=""
-    local chck_list_v=""
-    local reqs_list_v=""
-
-    if [[ -n "$raw_page_html" && -f "$deps_py_paths" ]]; then
-        echo "[STEP] Extracting dependency lists via ${deps_py_paths}..."
-        deps_list_v="$(printf '%s\n' "$raw_page_html" | python3 "$deps_py_paths" --deps || true)"
-        make_list_v="$(printf '%s\n' "$raw_page_html" | python3 "$deps_py_paths" --make || true)"
-        opts_list_v="$(printf '%s\n' "$raw_page_html" | python3 "$deps_py_paths" --opts || true)"
-        chck_list_v="$(printf '%s\n' "$raw_page_html" | python3 "$deps_py_paths" --check || true)"
-        reqs_list_v="$(printf '%s\n' "$raw_page_html" | python3 "$deps_py_paths" --reqs || true)"
-    else
-        echo "[WARN] page_data or parser script ('${deps_py_paths}') unavailable; applying 'None' defaults."
+    if [[ -z "$raw_page_ht" ]]; then
+        echo "[WARN] page_data is empty; injecting default 'None' dependency table."
     fi
 
-    # Fallback when empty
-    deps_list_v="${deps_list_v:-None}"
-    make_list_v="${make_list_v:-None}"
-    opts_list_v="${opts_list_v:-None}"
-    chck_list_v="${chck_list_v:-None}"
-    reqs_list_v="${reqs_list_v:-None}"
+    echo "[STEP] Injecting Markdown dependency table into ${stage_file_p}..."
+    if ! printf '%s\n' "$raw_page_ht" | python3 "$deps_script_p" --target "$stage_file_p"; then
+        echo "[ERROR] Failed to inject dependency table into ${stage_file_p}" >&2
+        return 1
+    fi
 
-    echo "[INFO] DEPS='${deps_list_v}' | MAKE='${make_list_v}' | OPTS='${opts_list_v}' | CHECK='${chck_list_v}' | REQS='${reqs_list_v}'"
-
-    # Replace table placeholders natively in Bash
-    echo "[STEP] Updating dependency placeholders in ${readme_stages}..."
-    local readme_raw_s
-    readme_raw_s="$(<"$readme_stages")"
-
-    readme_raw_s="${readme_raw_s//"[DEPS_DATA]"/"$deps_list_v"}"
-    readme_raw_s="${readme_raw_s//"[MAKE_DATA]"/"$make_list_v"}"
-    readme_raw_s="${readme_raw_s//"[OPTS_DATA]"/"$opts_list_v"}"
-    readme_raw_s="${readme_raw_s//"[CHECK_DATA]"/"$chck_list_v"}"
-    readme_raw_s="${readme_raw_s//"[REQS_DATA]"/"$reqs_list_v"}"
-
-    printf '%s\n' "$readme_raw_s" > "$readme_stages"
-
-    export deps_list_v make_list_v opts_list_v chck_list_v reqs_list_v
     return 0
 }
 
