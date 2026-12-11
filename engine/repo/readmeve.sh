@@ -275,7 +275,7 @@ _verapol_repository_readme_feat() {
     [[ ! -f "$helper_script" ]] && return 1
 
     local -a cmd=(
-        python3 "$helper_script"
+        python3 -u "$helper_script"
         --pkg "$pkg_name"
         --target "$readme_file"
         --max 1
