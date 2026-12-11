@@ -264,12 +264,13 @@ _verapol_repository_readme_talk() {
 
 
 _verapol_repository_readme_feat() {
+    echo "[STEP - GENERATE IMAGE] Validating staging README file and PACKAG_NAMES..."
     local pkg_name="${1:-}"
     local readme_file="${2:-}"
     local html_source="${3:-}"
     local app_screenshot="${4:-}"
     local helper_script="${PARSER_SCRIPT:-engine/help}homes-findimage.py"
-    
+
     [[ -z "$pkg_name" || -z "$readme_file" || ! -f "$readme_file" ]] && return 1
     [[ ! -f "$helper_script" ]] && return 1
 
