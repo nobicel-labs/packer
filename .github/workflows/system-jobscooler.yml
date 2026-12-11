@@ -20,7 +20,7 @@ on:
       workflow_file:
         description: "Workflow file to re-dispatch"
         required: false
-        default: "taskrun-repobulker.yml"
+        default: "bulkers-repomaker.yml"
         type: string
       queue_group:
         description: "Concurrency queue group"
@@ -40,48 +40,52 @@ jobs:
   cooldown-and-redispatch:
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ secrets.CORE_TOKEN || secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
-      WAIT_MINS: ${{ inputs.wait_minutes || '2' }}
-      PAYLOAD_RAW: ${{ inputs.inputs_json }}
-      TARGET_REF: ${{ inputs.ref || github.ref_name }}
-      NEXT_WF: ${{ inputs.workflow_file || 'bulkers-repomaker.yml' }}
+      GITHUB_TOKEN: ${{ secrets.CORE_TOKEN || secrets.REPO_TOKEN || secrets.ORGZ_TOKEN || secrets.USER_TOKEN || secrets.GITHUB_TOKEN }}
+      TARGET_REFER: ${{ inputs.ref || github.ref_name }}
+      SLEEPS_LIMIT: ${{ inputs.wait_minutes || '2' }}
+      TARGET_RUNER: ${{ inputs.workflow_file }}
+      TARGET_DATUM: ${{ inputs.inputs_json }}
     steps:
       - name: Cool down on separate runner
         run: |
           set -euo pipefail
 
-          mins="${WAIT_MINS:-2}"
-          if [[ ! "$mins" =~ ^[0-9]+$ ]]; then
-            mins=2
-          fi
-          secs=$((mins * 60))
+          minute="${SLEEPS_LIMIT:-2}"
 
-          echo "[COOLER]: Sleeping ${mins} minute(s) (${secs}s) before triggering ${NEXT_WF}..."
+          if [[ ! "$minute" =~ ^[0-9]+$ ]]; then
+            minute=2
+          fi
+
+          second=$((minute * 60))
+
+          echo "[SYSTEM COLLING DOWN]: Sleeping ${minute} minute(s) (${second}s) before triggering ${TARGET_RUNER}..."
+          
           elapsed=0
-          chunk=30
-          while [[ "$elapsed" -lt "$secs" ]]; do
-            rem=$((secs - elapsed))
-            step_s=$((rem < chunk ? rem : chunk))
+          chunker=30
+
+          while [[ "$elapsed" -lt "$second" ]]; do
+            rem=$((second - elapsed))
+            step_s=$((rem < chunker ? rem : chunker))
             sleep "$step_s"
             elapsed=$((elapsed + step_s))
-            echo "[COOLER]: Elapsed ${elapsed}/${secs}s"
+            echo "[SYSTEM COLLING DOWN]: Elapsed ${elapsed}/${second}s"
           done
 
       - name: Re-dispatch bulker workflow with next offset
         run: |
           set -euo pipefail
 
-          echo "$PAYLOAD_RAW" | jq -e . >/dev/null
+          echo "$TARGET_DATUM" | jq -e . >/dev/null
 
           args=(
-            workflow run "$NEXT_WF"
+            workflow run "$TARGET_RUNER"
             --repo "${GITHUB_REPOSITORY}"
-            --ref "$TARGET_REF"
+            --ref "$TARGET_REFER"
           )
 
           while IFS=$'\t' read -r k v; do
             args+=(-f "${k}=${v}")
           done < <(printf '%s' "$PAYLOAD_RAW" | jq -r 'to_entries[] | [.key, (.value | tostring)] | @tsv')
 
-          echo "[COOLER]: Dispatching ${NEXT_WF} on ref ${TARGET_REF}"
+          echo "[COOLER]: Dispatching ${TARGET_RUNER} on ref ${TARGET_REFER}"
           gh "${args[@]}"
