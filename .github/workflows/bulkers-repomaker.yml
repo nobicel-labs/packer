@@ -64,7 +64,7 @@ on:
         default: ""
         type: string
       cooler_timer:
-        description: "Cooldown Time"
+        description: "Cooldown Minutes"
         required: false
         default: "1"
         type: string
@@ -115,7 +115,7 @@ jobs:
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
-      RELEAS_FORCE: ${{ inputs.force_release || 'false' }}
+      RELASE_FORCE: ${{ inputs.force_release || 'false' }}
       PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
       MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
       LIMITS_TESTS: ${{ inputs.limit_testing || '0' }}
@@ -130,7 +130,7 @@ jobs:
       repo_count: ${{ steps.prebuild_pool.outputs.repo_count }}
       skip_build: ${{ steps.prebuild_pool.outputs.skip_build }}
       repo_lists: ${{ steps.matrix_slicer.outputs.repo_lists }}
-      pack_based: ${{ steps.matrix_slicer.outputs.pack_based }}
+      pack_lists: ${{ steps.matrix_slicer.outputs.pack_lists }}
       runs_limit: ${{ steps.matrix_slicer.outputs.runs_limit }}
     steps:
       - name: Checkout repository
@@ -161,13 +161,13 @@ jobs:
       POSTUR_REPOS: ${{ inputs.custom_postur || 'https://github.com/rozard-labs/posture' }}
       CUSTOM_EMAIL: ${{ inputs.custom_email  || 'null@yuros.org' }}
       CUSTOM_USERS: ${{ inputs.custom_users  || 'almuhdilkarim' }}
-      BASEDS_PACKS: ${{ needs.prepare-matrix.outputs.pack_based }}
+      COMPILE_LIST: ${{ needs.prepare-matrix.outputs.pack_lists }}
       RELEAS_MODEL: ${{ inputs.release_model || 'production' }}
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
       PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
-      RELEAS_FORCE: ${{ inputs.force_release || 'false' }}
+      RELASE_FORCE: ${{ inputs.force_release || 'false' }}
       MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
       BUILDS_FROMS: ${{ inputs.building_from || '1' }}
       TELE_BOTKEYS: ${{ secrets.BOTS_TOKEN }}
@@ -203,7 +203,11 @@ jobs:
         id: step_compile
         run: |
           set -euo pipefail
-          echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELEAS_FORCE})"
+          if ! printf '%s' "${COMPILE_LIST:-[]}" | jq -e --arg pkg "${PACKAG_NAMES}" 'index($pkg) != null' >/dev/null; then
+            echo "Skip compile: ${PACKAG_NAMES} does not match based package name."
+            exit 0
+          fi
+          echo "Compiling package: ${PACKAG_NAMES} (${ARCHIE_MODEL}, ${RELEAS_MODEL}, force=${RELASE_FORCE})"
 
   dispatch-cooldown:
     needs:
@@ -222,7 +226,7 @@ jobs:
       README_PATHS: ${{ inputs.readme_source || 'README.md' }}
       ARCHIE_MODEL: ${{ inputs.archie_models || 'x86_64' }}
       CUSTOM_REPOS: ${{ inputs.custom_source || 'source' }}
-      RELEAS_FORCE: ${{ inputs.force_release || 'false' }}
+      RELASE_FORCE: ${{ inputs.force_release || 'false' }}
       PACKAG_GROUP: ${{ inputs.package_group || 'based' }}
       MATRIX_RUNER: ${{ inputs.matrix_runers || '5' }}
       COOLER_TIMER: ${{ inputs.cooler_timer  || '1' }}
@@ -265,7 +269,7 @@ jobs:
             --arg package_group "$PACKAG_GROUP" \
             --arg building_from "$next_jobs" \
             --arg matrix_runers "$step_size" \
-            --arg force_release "$RELEAS_FORCE" \
+            --arg force_release "$RELASE_FORCE" \
             --arg limit_testing "${LIMITS_TESTS:-0}" \
             --arg readme_source "$README_PATHS" \
             --arg cooler_timer  "$COOLER_TIMER" \
@@ -292,7 +296,7 @@ jobs:
               custom_postur: $custom_postur
             }')
 
-          gh workflow run system-jobscooler.yml \
+          gh workflow run bulkers-repocooler.yml \
             --repo "${GITHUB_REPOSITORY}" \
             -f ref="${GITHUB_REF_NAME}" \
             -f inputs_json="$PAYLOAD_JSON" \

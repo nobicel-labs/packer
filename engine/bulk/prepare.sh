@@ -105,7 +105,7 @@ verapol_source_repo_prep_run() {
     local CUSTOM_USERS="${CUSTOM_USERS:-almuhdilkarim}"
     local README_PATHS="${README_PATHS:-README.md}"
     local ARCHIE_MODEL="${ARCHIE_MODEL:-x86_64}"
-    local RELEAS_FORCE="${RELEAS_FORCE:-false}"
+    local RELASE_FORCE="${RELASE_FORCE:-false}"
     local PACKAG_GROUP="${PACKAG_GROUP:-based}"
     local MATRIX_RUNER="${MATRIX_RUNER:-5}"
     local CUSTOM_REPOS="${CUSTOM_REPOS:-source}"
@@ -125,7 +125,7 @@ verapol_source_repo_prep_run() {
     mkdir -p "$STATE_FOLDER"
 
     export GITHUB_TOKEN TARGET_ORGAN POSTUR_REPOS CUSTOM_EMAIL CUSTOM_USERS \
-           README_PATHS ARCHIE_MODEL RELEAS_FORCE PACKAG_GROUP MATRIX_RUNER \
+           README_PATHS ARCHIE_MODEL RELASE_FORCE PACKAG_GROUP MATRIX_RUNER \
            CUSTOM_REPOS LIMITS_TESTS BUILDS_FROMS RELEAS_MODEL COOLER_TIMER \
            TELE_BOTKEYS TELE_BOTCHAT TELE_BOTPOOL STATE_FOLDER BASED_TARGET \
            POOLS_TARGET BASED_MARKED POOLS_MARKED
@@ -143,17 +143,24 @@ verapol_source_repo_skip_run() {
 
     mkdir -p "$STATE_FOLDER"
 
-    [[ "$limits_num_v" =~ ^[0-9]+$ ]] || limits_num_v=0
-    [[ "$checks_num_v" =~ ^[0-9]+$ ]] || checks_num_v=1
-    [[ "$runers_num_v" =~ ^[0-9]+$ && "$runers_num_v" -ge 1 ]] || runers_num_v=5
+    if [[ ! "$limits_num_v" =~ ^[0-9]+$ ]]; then
+        limits_num_v=0
+    fi
+    if [[ ! "$checks_num_v" =~ ^[0-9]+$ ]]; then
+        checks_num_v=0
+    fi
+    if [[ ! "$runers_num_v" =~ ^[0-9]+$ || "$runers_num_v" -lt 1 ]]; then
+        runers_num_v=5
+    fi
 
     if [[ "$limits_num_v" -eq 0 ]]; then
         _verapol_write_out_line_data "skip_build" "false"
         return 0
     fi
 
+    # For BUILDS_FROMS=1, MATRIX_RUNER=5, LIMITS_TESTS=20:
+    # iter 1: 1, iter 2: 6, iter 3: 11, iter 4: 16, iter 5: 21, iter 6: 26 (> 20 -> stop at iter 6)
     if [[ "$checks_num_v" -gt "$limits_num_v" ]]; then
-        echo "::notice::Offset (${checks_num_v}) exceeded LIMITS_TESTS (${limits_num_v}); skipping matrix." >&2
         _verapol_write_out_line_data "skip_build" "true"
         _verapol_write_out_line_data "pack_build" "ready"
         _verapol_write_out_line_data "repo_build" "ready"
