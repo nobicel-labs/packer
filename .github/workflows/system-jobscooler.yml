@@ -1,4 +1,4 @@
-name: Bulkers Repository Cooler
+name: System Runner Cooldown
 
 on:
   workflow_dispatch:
