@@ -170,7 +170,7 @@ verapol_matrix_repo_slice_proc() {
     json_comp_v1="$(_verapol_encode_json_array "comp_arr_ls1")"
 
     _verapol_registers_github_vars "repo_lists" "$json_list_v1"
-    _verapol_registers_github_vars "pack_lists" "$json_comp_v1"
+    _verapol_registers_github_vars "pack_based" "$json_comp_v1"
     _verapol_registers_github_vars "runs_limit" "$max_runs_nv1"
     printf '%s\n' "$json_list_v1"
 }

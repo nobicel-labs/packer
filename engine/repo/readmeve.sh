@@ -617,10 +617,11 @@ verapol_repository_readme_proc() {
 
 
 verapol_repository_readme_stat() {
+    
     local checkstatuse=""
     local pkg_name_val="${PACKAG_NAMES:-}"
     local target_organs="${TARGET_ORGAN:-}"
-    local force_release="${RELASE_FORCE:-false}"
+    local force_release="${RELEAS_FORCE:-false}"
     local repo_dir_path="${WORKDIR_REPOS:-/tmp/verapol-repos}/${pkg_name_val}"
     local auto_file_cfg="${repo_dir_path}/config/auto.json"
 
