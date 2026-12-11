@@ -145,10 +145,6 @@ untuk membuat token, klik tombol `New oranization secret`. Iiskan kolom *Name* d
 
 
 
-
- 
-
-
 ## Team
 
 Buat team dengan nama 'devpack'
