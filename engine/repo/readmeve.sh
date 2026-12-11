@@ -264,15 +264,18 @@ _verapol_repository_readme_talk() {
 
 
 _verapol_repository_readme_feat() {
+
     echo "[STEP - GENERATE IMAGE] Validating staging README file and PACKAG_NAMES..."
-    local pkg_name="${1:-}"
+    local package_names="${PACKAG_NAMES:-}"
     local readme_file="${2:-}"
     local html_source="${3:-}"
     local app_screenshot="${4:-}"
     local helper_script="${PARSER_SCRIPT:-engine/help}/homes-findimage.py"
 
-    [[ -z "$pkg_name" || -z "$readme_file" || ! -f "$readme_file" ]] && return 1
-    [[ ! -f "$helper_script" ]] && return 1
+    if [[ -z "$pkg_name" || -z "$readme_file" || ! -f "$readme_file" ]]; then
+        echo "[ERROR] Missing PACKAG_NAMES or staging README file: ${readme_file}" >&2
+        return 1
+    fi
 
     local -a cmd=(
         python3 -u "$helper_script"
@@ -287,8 +290,10 @@ _verapol_repository_readme_feat() {
 
     if [[ -n "$html_source" && -f "$html_source" ]]; then
         "${cmd[@]}" < "$html_source" || return 1
+    elif [[ -n "${page_data:-}" ]]; then
+        printf '%s\n' "$page_data" | "${cmd[@]}" || return 1
     else
-        "${cmd[@]}" || return 1
+        "${cmd[@]}" < /dev/null || return 1
     fi
 
     return 0
