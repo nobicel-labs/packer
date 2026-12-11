@@ -1,4 +1,4 @@
-name: System Runner Cooldown
+name: System Runners Cooldown
 
 on:
   workflow_dispatch:
