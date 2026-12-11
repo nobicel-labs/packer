@@ -269,7 +269,7 @@ _verapol_repository_readme_feat() {
     local readme_file="${2:-}"
     local html_source="${3:-}"
     local app_screenshot="${4:-}"
-    local helper_script="${PARSER_SCRIPT:-engine/help}homes-findimage.py"
+    local helper_script="${PARSER_SCRIPT:-engine/help}/homes-findimage.py"
 
     [[ -z "$pkg_name" || -z "$readme_file" || ! -f "$readme_file" ]] && return 1
     [[ ! -f "$helper_script" ]] && return 1
