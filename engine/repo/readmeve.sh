@@ -414,19 +414,8 @@ _verapol_repository_readme_pack() {
 _verapol_repository_readme_deps() {
     local stage_file_p="${readme_stages:-}"
     local raw_page_ht="${page_data:-}"
-    local deps_script_p="${DEPS_SCRIPT_P:-}"
+    local deps_script_p="${DEPS_SCRIPT_P:-engine/help}/homes-dependler.py"
 
-    if [[ -z "$deps_script_p" ]]; then
-        local base_dir_path
-        base_dir_path="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-        if [[ -f "${base_dir_path}/help/homes-dependler.py" ]]; then
-            deps_script_p="${base_dir_path}/help/homes-dependler.py"
-        elif [[ -f "engine/help/homes-dependler.py" ]]; then
-            deps_script_p="engine/help/homes-dependler.py"
-        else
-            deps_script_p="help/homes-dependler.py"
-        fi
-    fi
 
     echo "[STEP] Validating staging README file and dependency parser..."
     if [[ -z "$stage_file_p" || ! -f "$stage_file_p" ]]; then
