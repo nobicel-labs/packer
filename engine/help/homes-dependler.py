@@ -66,11 +66,14 @@ def _slice_block_by_id(raw_html: str, block_id: str) -> str:
     return raw_html[pos : pos + 200000]
 
 
-def _extract_li_packages(chunk_html: str) -> list[str]:
-    items: list[str] = []
+def _extract_li_entries(chunk_html: str) -> list[tuple[str, str]]:
+    entries: list[tuple[str, str]] = []
     seen: set[str] = set()
 
     for li_inner in re.findall(r"(?is)<li\b[^>]*>(.*?)</li>", chunk_html):
+        li_plain = re.sub(r"(?is)<[^>]+>", " ", html.unescape(li_inner))
+        li_plain_lower = re.sub(r"\s+", " ", li_plain).strip().lower()
+
         anchors = re.findall(r"(?is)<a\b[^>]*>(.*?)</a>", li_inner)
         if anchors:
             for a_inner in anchors:
@@ -78,15 +81,29 @@ def _extract_li_packages(chunk_html: str) -> list[str]:
                 name = _clean_pkg_name(plain)
                 if name and not name.startswith("#") and name not in seen:
                     seen.add(name)
-                    items.append(name)
+                    entries.append((name, li_plain_lower))
         else:
-            plain = re.sub(r"(?is)<[^>]+>", " ", html.unescape(li_inner))
-            name = _clean_pkg_name(plain)
+            name = _clean_pkg_name(li_plain)
             if name and name not in seen:
                 seen.add(name)
-                items.append(name)
+                entries.append((name, li_plain_lower))
 
-    return items
+    return entries
+
+
+def _classify_inline_tag(li_text_lower: str) -> str | None:
+    if re.search(r"\(\s*make(?:\s+dependencies)?\s*\)", li_text_lower):
+        return "make dependencies"
+    if re.search(r"\(\s*opt(?:ional)?(?:\s+dependencies)?\s*\)", li_text_lower):
+        return "optional dependencies"
+    if re.search(r"\(\s*check(?:\s+dependencies)?\s*\)", li_text_lower):
+        return "check dependencies"
+    return None
+
+
+def _append_unique(target: list[str], name: str) -> None:
+    if name and name not in target:
+        target.append(name)
 
 
 def parse_pkgdeps_sections(raw_html: str) -> dict[str, list[str]]:
@@ -139,12 +156,23 @@ def parse_pkgdeps_sections(raw_html: str) -> dict[str, list[str]]:
             buffers[current_key].append(part)
 
     if not found_any_header:
-        result["dependencies"] = _extract_li_packages(block_html)
+        for name, li_lower in _extract_li_entries(block_html):
+            inline_cat = _classify_inline_tag(li_lower)
+            if inline_cat:
+                _append_unique(result[inline_cat], name)
+            else:
+                _append_unique(result["dependencies"], name)
         return result
 
     for key, chunks in buffers.items():
-        if chunks:
-            result[key] = _extract_li_packages("".join(chunks))
+        if not chunks:
+            continue
+        for name, li_lower in _extract_li_entries("".join(chunks)):
+            inline_cat = _classify_inline_tag(li_lower)
+            if inline_cat and key == "dependencies":
+                _append_unique(result[inline_cat], name)
+            else:
+                _append_unique(result[key], name)
 
     return result
 
@@ -153,7 +181,7 @@ def parse_pkgreqs(raw_html: str) -> list[str]:
     block_html = _slice_block_by_id(raw_html, "pkgreqslist")
     if not block_html:
         return []
-    return _extract_li_packages(block_html)
+    return [name for name, _ in _extract_li_entries(block_html)]
 
 
 def build_markdown_table(raw_html: str) -> str:
